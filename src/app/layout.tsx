@@ -3,6 +3,8 @@ import { Inter, JetBrains_Mono } from "next/font/google";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
+import { Analytics } from "@/components/Analytics";
+import { CheckoutTracking } from "@/components/CheckoutTracking";
 import "./globals.css";
 
 const inter = Inter({
@@ -93,6 +95,8 @@ export default function RootLayout({
           </main>
           <Footer />
         </ThemeProvider>
+        <CheckoutTracking />
+        <Analytics />
       </body>
     </html>
   );

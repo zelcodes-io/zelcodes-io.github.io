@@ -46,6 +46,7 @@ export function CTASection() {
           <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <a
               href={PRO_CHECKOUT_URL}
+              data-cta="footer-cta-pro"
               target="_blank"
               rel="noreferrer"
               className="group inline-flex items-center gap-2 rounded-full bg-foreground px-7 py-3.5 text-sm font-medium text-background transition hover:opacity-90"

@@ -107,6 +107,7 @@ export function PricingSection() {
             <div className="mt-auto pt-8">
               <a
                 href={p.href}
+                data-cta={"pricing-" + p.name.toLowerCase().replace(/[^a-z]+/g, "-")}
                 {...(p.href.startsWith("http") ? { target: "_blank", rel: "noreferrer" } : {})}
                 className={`inline-flex w-full items-center justify-center rounded-full px-6 py-3 text-sm font-medium transition ${
                   p.highlight

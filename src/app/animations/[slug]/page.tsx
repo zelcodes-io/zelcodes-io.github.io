@@ -92,6 +92,7 @@ export default async function AnimationDetail({ params }: PageProps) {
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <a
                 href={animation.checkoutUrl}
+                data-cta="animation-page-single"
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center justify-center gap-2 rounded-full bg-foreground px-6 py-3 text-sm font-medium text-background transition hover:opacity-90"
@@ -100,6 +101,7 @@ export default async function AnimationDetail({ params }: PageProps) {
               </a>
               <a
                 href={PRO_CHECKOUT_URL}
+                data-cta="animation-page-pro"
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center justify-center gap-2 rounded-full border border-surface-border bg-surface px-6 py-3 text-sm font-medium transition hover:border-brand/60"

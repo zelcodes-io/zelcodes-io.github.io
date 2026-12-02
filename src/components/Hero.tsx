@@ -50,6 +50,7 @@ export function Hero() {
             </Link>
             <a
               href={PRO_CHECKOUT_URL}
+              data-cta="hero-pro"
               target="_blank"
               rel="noreferrer"
               className="group inline-flex items-center gap-2 rounded-full border border-surface-border bg-surface px-6 py-3 text-sm font-medium backdrop-blur-md transition hover:border-brand/60"

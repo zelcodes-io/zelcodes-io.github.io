@@ -46,6 +46,7 @@ export function Navbar() {
             <ThemeToggle />
             <a
               href={PRO_CHECKOUT_URL}
+              data-cta="navbar-pro"
               target="_blank"
               rel="noreferrer"
               className="hidden rounded-full bg-foreground px-4 py-2 text-sm font-medium text-background transition hover:opacity-90 sm:inline-block"
