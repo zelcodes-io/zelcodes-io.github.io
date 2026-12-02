@@ -50,6 +50,9 @@ function firstTouch(): Touch {
     if (v) fromUrl[k] = v;
   }
   // A tagged landing always wins (it's the most specific); otherwise keep the first touch we saw.
+  // Meta adds fbclid to outbound links from Facebook and Instagram; use it when the referrer was stripped.
+  if (!Object.keys(fromUrl).length && q.get("fbclid") && !document.referrer)
+    Object.assign(fromUrl, { utm_source: "meta", utm_medium: "social" });
   let touch: Touch = Object.keys(fromUrl).length ? fromUrl : saved || sourceFromReferrer(document.referrer);
   if (!Object.keys(touch).length) touch = { utm_source: "direct", utm_medium: "none" };
   try {
