@@ -1,0 +1,94 @@
+{
+  "slug": "popular-destination-carousel",
+  "title": "How to build an infinite parallax card carousel in SwiftUI (iOS 27)",
+  "metaDescription": "Build an endlessly looping card carousel for SwiftUI with photos that drift in parallax: tiled scroll content, a silent re-anchor and recycled cards.",
+  "question": "How do I make an infinite looping carousel with a parallax image effect in SwiftUI?",
+  "answer": "Back the carousel with a `UIScrollView` wrapped in `UIViewRepresentable`, fill its content with 21 copies of your card list and start scrolled to the middle copy. When scrolling stops more than six copies away from the middle, jump back by a whole number of copies with no animation: the cards are identical, so the jump is invisible and the loop never ends. For parallax, make each photo 1.6× wider than its card and shift it by -0.4× the card's distance from the focus point on every scroll frame.",
+  "keywords": [
+    "SwiftUI infinite carousel",
+    "SwiftUI parallax carousel",
+    "infinite scroll carousel iOS",
+    "SwiftUI looping ScrollView",
+    "parallax card scroll SwiftUI",
+    "travel app carousel SwiftUI"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 7,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "The carousel shows square destination cards that scroll forever in both directions, snap card by card, and give a light haptic each time a new card reaches the front. As you swipe, each photo slides a little slower than its card, so the landmarks appear to drift behind the card edges.",
+        "The infinite loop is a trick: the scroll view is wide enough for 21 copies of the list, and it quietly jumps back to the middle copy whenever you wander too far. Only about five card views exist on iPhone; they are recycled as you scroll."
+      ]
+    },
+    {
+      "heading": "1. Why UIScrollView instead of a SwiftUI ScrollView",
+      "paragraphs": [
+        "The loop depends on changing the scroll offset by a large amount in one frame, without animation and without the user noticing. `UIScrollView.setContentOffset(_:animated: false)` does exactly that, and its delegate gives you a callback on every scroll frame and a hook to snap the final resting position. The carousel is a `UIView` that owns the scroll view, wrapped in `UIViewRepresentable`, so it still drops into any SwiftUI layout. Its `sizeThatFits` reports the card height so the surrounding `VStack` reserves the right space."
+      ]
+    },
+    {
+      "heading": "2. Tile the content and re-anchor silently",
+      "paragraphs": [
+        "One section is the whole destination list (`count × (cardWidth + spacing)`). The content size is 21 sections and the initial offset is the start of section 10. After the scroll view stops decelerating, check how far the offset has drifted from the middle; past six sections, strip off whole sections with `truncatingRemainder` and set the new offset without animation. With four spare sections beyond the threshold, even a hard fling can't reach the empty edge before the jump."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "var itemStride: CGFloat { cardWidth + cardSpacing }\nvar sectionWidth: CGFloat { CGFloat(destinations.count) * itemStride }\nvar middleOffset: CGFloat { CGFloat(tileCount / 2) * sectionWidth } // tileCount = 21\n\nfunc reanchorIfNeeded() {\n    let drift = scrollView.contentOffset.x - middleOffset\n    guard abs(drift) > 6 * sectionWidth else { return }\n    // Remove whole copies of the list; what's on screen doesn't change.\n    let x = middleOffset + drift.truncatingRemainder(dividingBy: sectionWidth)\n    scrollView.setContentOffset(CGPoint(x: x, y: 0), animated: false)\n    updateVisibleCards()\n}\n\nfunc scrollViewDidEndDecelerating(_ sv: UIScrollView) { reanchorIfNeeded() }\n\nfunc scrollViewWillEndDragging(_ sv: UIScrollView, withVelocity v: CGPoint,\n                               targetContentOffset target: UnsafeMutablePointer<CGPoint>) {\n    let k = (target.pointee.x / itemStride).rounded()   // snap to a whole card\n    target.pointee.x = max(0, k * itemStride)\n}",
+        "caption": "Snapping in `scrollViewWillEndDragging` keeps a card exactly at the front, so the re-anchor always lands on a clean position."
+      }
+    },
+    {
+      "heading": "3. Recycle a handful of cards",
+      "paragraphs": [
+        "Create a pool of `ceil(viewWidth / stride) + 3` card views (about five on iPhone, seven on iPad). On every scroll frame, work out the first visible slot, give each pooled card the next slot, and map slot to data with a modulo that also handles negative numbers: `((slot % count) + count) % count`.",
+        "Only reconfigure a card's image and labels when its destination index actually changes, never per frame. Position cards with `bounds` and `center` rather than `frame`, so the per-frame transform composes cleanly."
+      ]
+    },
+    {
+      "heading": "4. Add the photo parallax",
+      "paragraphs": [
+        "Each 248 × 248 pt card (corner radius 26, 16 pt spacing) clips an image view that is **1.6× the card's width**, using aspect-fill. The focus point on iPhone is the centre of the leftmost card slot. For every card, take its centre's distance from that point, multiply by -0.4, clamp it so the oversized photo never shows an edge, and apply it as a horizontal translation on the image view only.",
+        "Photos whose subject sits near the top (a tall temple, for example) can be pinned to the top of the card instead of centred. A bottom gradient scrim keeps the white title and subtitle readable over any photo."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "let parallaxFactor: CGFloat = 0.40\nlet imageOverscan: CGFloat = 1.6\n\nfor card in visibleCards {\n    let distance = card.center.x - focusX\n    let maxShift = (imageOverscan - 1) / 2 * cardWidth   // 74.4 pt\n    let shift = max(-maxShift, min(maxShift, -distance * parallaxFactor))\n    card.imageView.transform = CGAffineTransform(translationX: shift, y: 0)\n}",
+        "caption": "The clamp equals half of the extra photo width, so drifting never reveals a bare edge."
+      }
+    },
+    {
+      "heading": "5. Finishing touches",
+      "bullets": [
+        "Use `scrollView.decelerationRate = .fast` so flicks settle quickly on a card.",
+        "Track the destination nearest the focus point and fire a light `UIImpactFeedbackGenerator` (intensity 0.55) when it changes; a medium impact plays on tap.",
+        "Resolve taps from each card's current destination index, so a recycled card always reports the destination it is showing.",
+        "On wide screens (700 pt and up) centre the focus between two cards instead of using the leftmost one.",
+        "Top the section with a wave edge: a `Shape` of quadratic curves alternating between the top and bottom of an 18 pt strip, filled with the same lavender as the gradient behind the carousel."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Can't I just repeat the items many times in a SwiftUI ScrollView?",
+      "a": "You can repeat them, but you still need a way to jump back to the middle without a visible glitch, and SwiftUI's `ScrollView` doesn't give you a reliable instant offset change mid-scroll. A `UIScrollView` with `setContentOffset(_:animated: false)` and a small pool of recycled cards stays smooth and uses very little memory."
+    },
+    {
+      "q": "Which iOS version does this need?",
+      "a": "The Zelcodes project targets iOS 27, but the carousel itself is built on long-standing UIKit APIs (`UIScrollView`, `UIViewRepresentable`, `CGAffineTransform`), so the technique works on much older iOS versions too."
+    },
+    {
+      "q": "Can the side cards shrink or fade?",
+      "a": "Yes. The layout has separate knobs for side-card scale, opacity and vertical drop, applied by distance from the focus point. They are set to 1, 1 and 0 in the demo so every card is the same size and only the parallax moves."
+    },
+    {
+      "q": "How do I react when a card is tapped?",
+      "a": "Pass an `onSelect` closure. It receives the original destination value, so you can push a detail screen or start a booking flow from SwiftUI."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same destination carousel."
+    }
+  ]
+}

@@ -1,0 +1,94 @@
+{
+  "slug": "photos-transition",
+  "title": "How to build a Photos-style grid to full-screen transition in SwiftUI (iOS 27)",
+  "metaDescription": "Zoom a SwiftUI photo grid cell to full screen like Photos: capture the cell frame, animate it to full size, page between photos and drag down to dismiss.",
+  "question": "How do I make a photo open from a grid into full screen, like the Photos app, in SwiftUI?",
+  "answer": "When a cell is tapped, record its frame in global coordinates, then present a `fullScreenCover` **without animation** whose content starts at exactly that frame. Inside the cover, animate a flag that changes the photo's frame from the cell's size and position to the full screen with a no-bounce spring, and reverse it before closing the cover. Use a paged `TabView` bound to the selected item for swiping between photos, and a vertical-only pan gesture that offsets the photo and fades the black background for drag-to-dismiss.",
+  "keywords": [
+    "SwiftUI Photos app transition",
+    "SwiftUI grid to full screen image",
+    "SwiftUI hero animation image",
+    "SwiftUI image zoom transition fullScreenCover",
+    "SwiftUI drag to dismiss image viewer",
+    "SwiftUI photo gallery pager"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 7,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "The photo appears to grow out of its grid cell, but really the cell just **hides** while an identical copy in a full-screen cover animates from the cell's exact frame to fill the screen. On close, the copy shrinks back to the cell's frame, the cover is removed instantly, and the cell reappears in the same spot.",
+        "Three details make it feel right: the cover is presented with animations disabled so only your own animation plays, the source frame updates when the user swipes to another photo, and a drag gesture lets them pull the photo down to dismiss."
+      ]
+    },
+    {
+      "heading": "1. Capture the tapped cell's frame",
+      "paragraphs": [
+        "Lay the photos out in a three-column `LazyVGrid` (5 pt spacing, 120 pt rows). Each cell reads its own frame with a `GeometryReader` using `.frame(in: .global)`. On tap, store the item and that rect, then show the cover inside a transaction with `disablesAnimations = true`, so the system's slide-up never plays.",
+        "Set the selected cell's opacity to 0 while it is open, so the copy in the cover is the only one on screen."
+      ]
+    },
+    {
+      "heading": "2. Animate from the cell's frame to full screen",
+      "paragraphs": [
+        "In the cover, every page starts at the source frame: the cell's width and height, offset to its `minX` and `minY`, aligned top-leading. In `.task`, flip `isExpanded` to true inside `withAnimation(.interpolatingSpring(duration: 0.3, bounce: 0))`, and the photo springs to the full view size, centred. The black `presentationBackground` fades in on the same flag.",
+        "While expanded, the demo switches the image from fill to fit, so the full photo shows with no cropping."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "TabView(selection: $selectedItem) {\n    ForEach(items) { item in\n        PhotoView(item, mode: isExpanded ? .fit : .fill)\n            .frame(width: isExpanded ? viewSize.width : source.width,\n                   height: isExpanded ? viewSize.height : source.height)\n            .clipped()\n            .offset(x: isExpanded ? 0 : source.minX,\n                    y: isExpanded ? 0 : source.minY)\n            .offset(dragOffset)\n            .frame(maxWidth: .infinity, maxHeight: .infinity,\n                   alignment: isExpanded ? .center : .topLeading)\n            .tag(item)\n            .ignoresSafeArea()\n    }\n}\n.tabViewStyle(.page(indexDisplayMode: .never))\n.task {\n    withAnimation(.interpolatingSpring(duration: 0.3, bounce: 0)) {\n        isExpanded = true\n    }\n}",
+        "caption": "`source` is the tapped cell's global frame; `viewSize` comes from `onGeometryChange`."
+      }
+    },
+    {
+      "heading": "3. Page between photos and keep the source in sync",
+      "paragraphs": [
+        "Because the pager is a `TabView` bound to the selected item, swiping changes the selection. The grid reacts in two ways: it scrolls to the new item with `ScrollPosition.scrollTo(id:)`, and the newly selected cell's `GeometryReader` reports its frame back as the new source. When the user closes the viewer, the photo shrinks into the cell they are actually looking at, not the one they first tapped."
+      ]
+    },
+    {
+      "heading": "4. Drag down to dismiss",
+      "paragraphs": [
+        "A SwiftUI `DragGesture` would fight the pager's horizontal swipe, so the project wraps a `UIPanGestureRecognizer` with `UIGestureRecognizerRepresentable`. Its delegate only lets the pan begin when the finger is moving **downwards more than sideways**, leaving horizontal swipes to the pager.",
+        "While dragging, the translation becomes an offset on the photo, and the background and overlay buttons fade with `1 - |dy| / (height × 0.3)`. On release, more than 50 pt down dismisses; anything less springs back. Dismissing animates `isExpanded` back to false (at 1.2× speed), waits 0.35 s, then removes the cover without animation."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "struct PanGesture: UIGestureRecognizerRepresentable {\n    var handle: (UIPanGestureRecognizer) -> ()\n\n    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {\n        let pan = UIPanGestureRecognizer()\n        pan.delegate = context.coordinator\n        return pan\n    }\n    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {\n        handle(pan)\n    }\n    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }\n\n    class Coordinator: NSObject, UIGestureRecognizerDelegate {\n        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {\n            guard let pan = g as? UIPanGestureRecognizer else { return false }\n            let v = pan.velocity(in: pan.view)\n            return v.y > abs(v.x)   // downward, more vertical than horizontal\n        }\n    }\n}",
+        "caption": "Only a downward vertical pan starts the dismiss gesture; horizontal swipes go to the pager."
+      }
+    },
+    {
+      "heading": "5. Add the viewer chrome",
+      "bullets": [
+        "Overlay back and more buttons at the top and share, favourite, info, adjust and delete at the bottom, using `.buttonStyle(.glass)` and `glassEffect` capsules.",
+        "Show the photo's title in a glass capsule with `.contentTransition(.numericText())` so it rolls to the new title as you page.",
+        "Force the overlay to dark mode with `.environment(\\.colorScheme, .dark)` so it reads on the black background.",
+        "Disable hit testing on the cover until it is expanded, so a stray tap during the zoom can't trigger anything."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Why not use matchedGeometryEffect or the zoom navigation transition?",
+      "a": "Driving the frame yourself gives full control over the interactive parts: the photo follows the finger during drag-to-dismiss, the background fades with the drag distance, and the close animation targets whichever cell matches the photo you paged to."
+    },
+    {
+      "q": "Which iOS version does this need?",
+      "a": "The Zelcodes project targets iOS 27. It uses `UIGestureRecognizerRepresentable` (iOS 18+), `ScrollPosition` (iOS 18+) and Liquid Glass for the viewer buttons (`glassEffect` and the `.glass` button style, iOS 26+)."
+    },
+    {
+      "q": "Why present the fullScreenCover without animation?",
+      "a": "The default cover slides up from the bottom, which would play on top of your zoom. Presenting it inside a transaction with `disablesAnimations = true` makes it appear instantly, so the only motion is the photo growing from its cell."
+    },
+    {
+      "q": "Does it work with any data, not just images?",
+      "a": "Yes. The grid view is generic over any collection whose elements have a stable `id`, and takes view builders for the grid cell, the detail view and the overlay, so you can show images, videos or any custom view."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same Photos-style transition."
+    }
+  ]
+}

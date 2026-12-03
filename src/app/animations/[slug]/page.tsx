@@ -5,7 +5,9 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowUpRight, Check, Download } from "lucide-react";
 import { animations, getAnimation, SINGLE_PRICE } from "@/lib/animations";
 import { MeshGradient } from "@/components/MeshGradient";
-import { INSTAGRAM_URL, PRO_CHECKOUT_URL, PRO_MONTHLY_PRICE } from "@/lib/links";
+import { JsonLd } from "@/components/JsonLd";
+import { getGuide } from "@/lib/guides";
+import { INSTAGRAM_URL, PRO_CHECKOUT_URL, PRO_MONTHLY_PRICE, SITE_URL } from "@/lib/links";
 
 type PageProps = { params: Promise<{ slug: string }> };
 
@@ -50,8 +52,49 @@ export default async function AnimationDetail({ params }: PageProps) {
     "Use in personal and commercial apps",
   ];
 
+  const guide = getGuide(animation.slug);
+  const url = `${SITE_URL}/animations/${animation.slug}/`;
+  const price = SINGLE_PRICE.replace("$", "");
+
   return (
     <div className="relative">
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": ["SoftwareSourceCode", "Product"],
+              "@id": `${url}#code`,
+              name: `${animation.title} (SwiftUI + Flutter)`,
+              description: `${animation.description} ${animation.longDescription}`,
+              url,
+              image: `${SITE_URL}${animation.image}`,
+              programmingLanguage: ["Swift", "SwiftUI", "Dart", "Flutter"],
+              runtimePlatform: animation.platform,
+              keywords: [animation.title, ...animation.tags, "SwiftUI animation", "iOS animation", "Flutter animation"].join(", "),
+              brand: { "@id": `${SITE_URL}/#org` },
+              author: { "@id": `${SITE_URL}/#org` },
+              category: animation.category,
+              offers: {
+                "@type": "Offer",
+                price,
+                priceCurrency: "USD",
+                availability: "https://schema.org/InStock",
+                url: animation.checkoutUrl,
+              },
+              ...(guide ? { subjectOf: { "@type": "TechArticle", headline: guide.title, url: `${SITE_URL}/guides/${guide.slug}/` } } : {}),
+            },
+            {
+              "@type": "BreadcrumbList",
+              itemListElement: [
+                { "@type": "ListItem", position: 1, name: "Zelcodes", item: `${SITE_URL}/` },
+                { "@type": "ListItem", position: 2, name: "Animations", item: `${SITE_URL}/#animations` },
+                { "@type": "ListItem", position: 3, name: animation.title, item: url },
+              ],
+            },
+          ],
+        }}
+      />
       <MeshGradient intensity="soft" />
       <div className="relative mx-auto max-w-5xl px-4 pt-16 pb-16 sm:px-6">
         <Link
@@ -79,6 +122,11 @@ export default async function AnimationDetail({ params }: PageProps) {
             </h1>
             <p className="mt-2 text-lg text-gradient font-medium">{animation.tagline}</p>
             <p className="mt-4 text-muted">{animation.longDescription}</p>
+            {guide && (
+              <Link href={`/guides/${guide.slug}`} className="mt-3 inline-flex items-center gap-1 text-sm text-brand hover:underline">
+                How it&apos;s built: read the guide <ArrowUpRight size={14} />
+              </Link>
+            )}
 
             <ul className="mt-6 grid gap-2">
               {included.map((item) => (

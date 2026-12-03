@@ -8,6 +8,7 @@ import { PRO_CHECKOUT_URL } from "@/lib/links";
 
 const links = [
   { href: "/#animations", label: "Animations" },
+  { href: "/guides", label: "Guides" },
   { href: "/#how-it-works", label: "How it works" },
   { href: "/#pricing", label: "Pricing" },
 ];

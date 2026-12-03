@@ -1,0 +1,81 @@
+{
+  "slug": "concentric-rectangle",
+  "title": "How to build a concentric rectangle that follows the screen corners in SwiftUI (iOS 27)",
+  "metaDescription": "Make a SwiftUI card whose corners match the display's curve as it nears an edge: read the screen corner radius, measure the global frame, compute each corner.",
+  "question": "How do I make a view's corner radius match the iPhone screen corners as it moves toward the edge in SwiftUI?",
+  "answer": "Measure the view's global frame with `onGeometryChange`, then for each corner subtract the larger of its distances to the two nearby screen edges from the display's corner radius, clamped at 0. Draw that with `addRoundedRect(in:cornerRadii:)` in a custom `Shape` and apply it as the clip shape. As the view gets close to an edge its corners grow until they run parallel to the screen's curve, which is the same idea as iOS 26's built-in `ConcentricRectangle`.",
+  "keywords": [
+    "SwiftUI ConcentricRectangle",
+    "SwiftUI corner radius match screen corners",
+    "concentric corners SwiftUI",
+    "iPhone display corner radius SwiftUI",
+    "SwiftUI custom shape per-corner radius",
+    "ConcentricRectangle backport SwiftUI"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 5,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "Two rounded corners look right together when they share a centre: the inner radius equals the outer radius minus the gap between them. The screen is the outer shape, so a card 10 pt from the edge of a display with a 62 pt corner wants a corner of about 52 pt there, and a corner far from any edge wants none.",
+        "The project implements this rule as its own `Shape`, so you can see exactly how concentric corners are calculated. The card is a 250 pt tall black panel inset 10 pt from the sides; drag it toward the top or bottom and the corners on that side bend to follow the display."
+      ]
+    },
+    {
+      "heading": "1. Get the display corner radius",
+      "paragraphs": [
+        "There is no public property for the screen's corner radius. SwiftUI's `EnvironmentValues` does carry a `DisplayCornerRadiusKey`, and its description includes the value, so the project reads it with a regex over `String(describing: env)`. The printed format changed in iOS 27, so the pattern accepts both the older `> = Optional(62.0)` form and the newer `\" Optional(62.0)` form, and falls back to a radius of 0 if neither matches.",
+        "This relies on a private key's description, so treat it as a best-effort value and keep the fallback."
+      ]
+    },
+    {
+      "heading": "2. Compute each corner from the global frame",
+      "paragraphs": [
+        "A `ViewModifier` reads the view's global frame with `onGeometryChange(for: CGRect.self) { $0.frame(in: .global) }` and passes it into the shape along with the screen size. For each corner, the distance that matters is the **larger** of the two edges it touches, because the corner can only be concentric when it is close to both."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "func path(in rect: CGRect) -> Path {\n    let r = displayCornerRadius ?? 0\n    let leading = globalRect.minX\n    let trailing = screen.width - globalRect.maxX\n    let top = globalRect.minY\n    let bottom = screen.height - globalRect.maxY\n\n    let tl = max(r - max(top, leading), 0)\n    let bl = max(r - max(bottom, leading), 0)\n    let br = max(r - max(bottom, trailing), 0)\n    let tr = max(r - max(top, trailing), 0)\n    let uniform = max(tl, bl, br, tr)\n\n    var path = Path()\n    path.addRoundedRect(in: rect, cornerRadii: .init(\n        topLeading: isUniform ? uniform : tl,\n        bottomLeading: isUniform ? uniform : bl,\n        bottomTrailing: isUniform ? uniform : br,\n        topTrailing: isUniform ? uniform : tr))\n    return path\n}",
+        "caption": "Each corner is the display radius minus its distance to the screen, never below 0."
+      }
+    },
+    {
+      "heading": "3. Clip, hit-test and drag",
+      "paragraphs": [
+        "Apply the shape with both `.clipShape` and `.contentShape`, so taps outside the rounded corners don't count. Because the frame is re-measured whenever the view moves, the corners update live during a `DragGesture` that offsets the card vertically; on release the card returns with `withAnimation(.bouncy)`.",
+        "A **Uniform corners** toggle switches to using the largest of the four radii on every corner. That keeps the card symmetrical, at the cost of the far corners no longer matching the screen exactly."
+      ]
+    },
+    {
+      "heading": "4. When to use the built-in ConcentricRectangle instead",
+      "bullets": [
+        "On iOS 26 and later, SwiftUI's `ConcentricRectangle` handles concentric corners against its container for you, and is the simplest choice for most layouts.",
+        "The hand-written shape is useful when you want to see or tweak the math, need the per-corner versus uniform behaviour shown here, or want the same look on systems without `ConcentricRectangle`.",
+        "Hide the status bar and home indicator (`.statusBarHidden()`, `.persistentSystemOverlays(.hidden)`) in a full-bleed demo like this so nothing covers the corners."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Why is the card square in the middle of the screen?",
+      "a": "Concentric corners only need a radius when they are close to a screen corner. Far from the edges, display radius minus distance is negative, so it clamps to 0. Turn on uniform corners if you want rounding everywhere."
+    },
+    {
+      "q": "Is reading the display corner radius safe for the App Store?",
+      "a": "It reads the text description of SwiftUI's environment rather than calling a private API, but the format is not guaranteed and already changed in iOS 27. The project handles both known formats and falls back to 0 if neither matches."
+    },
+    {
+      "q": "Which iOS version does this need?",
+      "a": "The Zelcodes project targets iOS 27. The custom shape itself only needs `addRoundedRect(in:cornerRadii:)` (iOS 17) and `onGeometryChange`, while the built-in `ConcentricRectangle` it mirrors needs iOS 26."
+    },
+    {
+      "q": "Does it work for horizontal edges too?",
+      "a": "Yes. The calculation also uses the leading and trailing distances, so a view near a side edge gets matching corners on that side. The demo only drags vertically, toward the top and bottom edges."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same concentric rectangle."
+    }
+  ]
+}

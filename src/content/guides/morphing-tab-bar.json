@@ -1,0 +1,87 @@
+{
+  "slug": "morphing-tab-bar",
+  "title": "How to build a morphing Liquid Glass tab bar in SwiftUI (iOS 27)",
+  "metaDescription": "Morph a Liquid Glass tab bar into a grid of quick actions in SwiftUI: one animatable progress value drives size, cross-fade, blur and a squash-and-stretch.",
+  "question": "How do I make a SwiftUI tab bar that morphs into a menu of actions with Liquid Glass?",
+  "answer": "Wrap the tab bar and the actions grid in one `Animatable` view driven by a single `progress` value from 0 to 1, and give the container one `glassEffect` so there is only ever one piece of glass. As progress grows, interpolate the frame from the tab bar's size to the grid's measured size, fade the tab bar out in the first 35% and the grid in over the rest, and add a blur and a squash-and-stretch that peak at the halfway point. Toggle it with `withAnimation(.bouncy(duration: 0.5, extraBounce: 0.05))`.",
+  "keywords": [
+    "SwiftUI morphing tab bar",
+    "Liquid Glass tab bar SwiftUI",
+    "SwiftUI tab bar expand into menu",
+    "glassEffect morph animation SwiftUI",
+    "SwiftUI quick actions tab bar",
+    "custom tab bar iOS 26 SwiftUI"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 6,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "There is **one glass shape**, not two views swapping places. A capsule-shaped piece of Liquid Glass holds the tab bar; when the user taps the plus button, the same glass grows into a card holding a grid of actions, and shrinks back when tapped again.",
+        "Everything is computed from a single number, `progress`, which runs from 0 (tab bar) to 1 (actions grid). Because the view conforms to `Animatable` and exposes `progress` as its `animatableData`, SwiftUI calls `body` on every frame of the spring, so size, opacity, blur and scale all stay perfectly in step."
+      ]
+    },
+    {
+      "heading": "1. Drive everything from one animatable progress",
+      "paragraphs": [
+        "Measure the expanded content once with `onGeometryChange`, then interpolate the frame between the tab bar's size (the full available width × 52 pt) and that measured size. The tab bar label fades out over the first 35% of the animation and the grid fades in over the remaining 65%, so the two never fight for attention. The grid also scales up from the size that fits inside the bar to full size."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "struct ExpandableGlass<Content: View, Label: View>: View, Animatable {\n    var progress: CGFloat\n    var labelSize: CGSize\n    var cornerRadius: CGFloat\n    @ViewBuilder var content: Content\n    @ViewBuilder var label: Label\n    @State private var contentSize: CGSize = .zero\n\n    var animatableData: CGFloat {\n        get { progress }\n        set { progress = newValue }\n    }\n\n    var labelFade: CGFloat { min(progress / 0.35, 1) }\n    var contentFade: CGFloat { max(progress - 0.35, 0) / 0.65 }\n    /// 0 -> 1 -> 0, peaking halfway through the morph.\n    var midPeak: CGFloat { progress > 0.5 ? (1 - progress) / 0.5 : progress / 0.5 }\n\n    var width: CGFloat {\n        labelSize.width + (contentSize.width - labelSize.width) * contentFade\n    }\n    var height: CGFloat {\n        labelSize.height + (contentSize.height - labelSize.height) * contentFade\n    }\n}",
+        "caption": "All the derived values come from `progress`, so a single spring animates them together."
+      }
+    },
+    {
+      "heading": "2. Keep it one piece of glass",
+      "paragraphs": [
+        "Put the content and the label in a `ZStack`, apply `compositingGroup()` and `clipShape` with the bar's corner radius (26 pt, half of the 52 pt height), then a single `.glassEffect(.regular.interactive(), in: .rect(cornerRadius:))`. Wrapping it in a `GlassEffectContainer` lets the glass render and morph as one shape instead of two layers blending.",
+        "To sell the motion, blur both layers by `14 * midPeak` and add a **squash and stretch**: scale x by `1 - midPeak * 0.5` and y by `1 + midPeak * 0.35`, anchored to the alignment you expand from. A small vertical offset at the peak gives it a little lift."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "GlassEffectContainer {\n    ZStack {\n        content\n            .compositingGroup()\n            .blur(radius: 14 * midPeak)\n            .opacity(contentFade)\n            .frame(width: width, height: height)\n        label\n            .compositingGroup()\n            .blur(radius: 14 * midPeak)\n            .opacity(1 - labelFade)\n            .frame(width: labelSize.width, height: labelSize.height)\n    }\n    .compositingGroup()\n    .clipShape(.rect(cornerRadius: cornerRadius))\n    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: cornerRadius))\n}\n.scaleEffect(x: 1 - midPeak * 0.5, y: 1 + midPeak * 0.35)",
+        "caption": "The squash-and-stretch is zero at both ends and strongest halfway, so the resting states are untouched."
+      }
+    },
+    {
+      "heading": "3. Build the tab bar on a segmented control",
+      "paragraphs": [
+        "The tab bar itself is a `UISegmentedControl` wrapped in `UIViewRepresentable`. Each segment gets an SF Symbol rendered at 19 pt, the selected segment gets a light gray tint, and the control's own background image views are hidden (alpha 0) so the Liquid Glass behind it shows through. You get the system's sliding selection indicator and drag-to-select for free.",
+        "A coordinator writes the selected index back to a binding, and `sizeThatFits` returns the proposed size so the control stretches to fill the bar. Tabs come from any `CaseIterable` enum that provides a `symbolImage`."
+      ]
+    },
+    {
+      "heading": "4. Trigger it with a spring",
+      "bullets": [
+        "Place a separate 52 × 52 pt circular glass button next to the bar. Its plus icon rotates 45° into an ×.",
+        "Toggle `isExpanded` inside `withAnimation(.bouncy(duration: 0.5, extraBounce: 0.05))` and map it to `progress` 0 or 1.",
+        "Lay the actions out in a four-column `LazyVGrid` inside its own `GlassEffectContainer(spacing: 10)`, giving each button an interactive glass background.",
+        "Expose it as one view: `MorphingTabBar(activeTab: $tab, isExpanded: $isExpanded) { ActionsGrid() }`."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Why not just switch between two views with matchedGeometryEffect?",
+      "a": "Two views means two pieces of glass cross-fading, which shows as a double edge mid-animation. Driving one glass shape from a single animatable `progress` keeps a single outline that changes size, while the content inside cross-fades."
+    },
+    {
+      "q": "Which iOS version does this need?",
+      "a": "The Zelcodes project targets iOS 27. It relies on Liquid Glass APIs (`glassEffect` and `GlassEffectContainer`), which are available from iOS 26."
+    },
+    {
+      "q": "Can the menu expand from the bottom instead of the centre?",
+      "a": "Yes. The glass view takes an `alignment`, and the squash-and-stretch anchor and lift offset follow it: bottom alignments lift by up to 80 pt, top alignments drop by 80 pt, and centre uses a small 10 pt lift."
+    },
+    {
+      "q": "Does tab selection still work while it is collapsed?",
+      "a": "Yes. The segmented control is a normal UIKit control bound to your `activeTab`, so tapping or dragging across segments changes tabs as usual."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same morphing tab bar."
+    }
+  ]
+}

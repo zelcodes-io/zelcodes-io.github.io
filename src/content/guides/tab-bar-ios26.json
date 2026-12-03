@@ -1,0 +1,85 @@
+{
+  "slug": "tab-bar-ios26",
+  "title": "How to build a draggable floating tab bar in SwiftUI (iOS 27)",
+  "metaDescription": "Build a floating SwiftUI tab bar whose active pill you can hold and slide between tabs, plus a search button that collapses the tabs into one icon.",
+  "question": "How do I make a custom SwiftUI tab bar where you can drag the selected tab indicator between tabs?",
+  "answer": "Lay the tabs out in an `HStack` and draw the selection as a capsule in the row's `.background`, moved with `.offset(x: dragOffset)`. Attach a `DragGesture(minimumDistance: 0)` to each tab with `simultaneousGesture`, clamp the offset to the bar while dragging, and on release round `dragOffset / tabWidth` to the nearest index to pick the new tab. A `.bouncy` animation on the offset and a 1.3x scale while pressed give it the lifted, springy feel.",
+  "keywords": [
+    "SwiftUI custom tab bar",
+    "draggable tab bar SwiftUI",
+    "SwiftUI floating tab bar",
+    "SwiftUI tab bar drag gesture",
+    "iOS 26 tab bar SwiftUI",
+    "SwiftUI tab bar with search"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 6,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "The bar is a floating capsule with three tabs and a separate round search button. The active tab sits on a solid pill. Press and hold the pill and it **grows and gets a ring**; slide your finger and it follows, then snaps to the nearest tab when you let go. A plain tap also moves it.",
+        "Tapping search collapses the tabs into a single circle showing only the active icon, while the search button stretches into a text field. Focusing the field hides the tabs entirely and shows a close button."
+      ]
+    },
+    {
+      "heading": "1. Size the tabs and place the pill",
+      "paragraphs": [
+        "Read the available width with a `GeometryReader` and divide it by the number of slots (tabs plus one for search), clamped between 60 and 90 pt. Each tab is 56 pt tall.",
+        "The pill is a `Capsule` filled with `.background`, placed in the tab row's `.background(alignment: .leading)` with the same width and height as one tab. Because it is aligned to the leading edge, `offset(x: index * tabWidth)` puts it under any tab. Set the starting offset once in `onAppear` from the active tab's index."
+      ]
+    },
+    {
+      "heading": "2. Drag the pill and snap to a tab",
+      "paragraphs": [
+        "Each tab gets a `DragGesture(minimumDistance: 0)` through `simultaneousGesture`, so it reports a press immediately. A `@GestureState` flag tracks whether a finger is down. While dragging, add the translation to the offset where the drag began and clamp it between the first and last tab. On release, round to the nearest index."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "DragGesture(minimumDistance: 0)\n    .updating($isPressed) { _, out, _ in out = true }\n    .onChanged { value in\n        if let start = dragStart {\n            let maxOffset = CGFloat(tabs.count - 1) * tabWidth\n            dragOffset = min(max(start + value.translation.width, 0), maxOffset)\n        } else {\n            dragStart = dragOffset\n        }\n    }\n    .onEnded { _ in\n        dragStart = nil\n        let index = Int((dragOffset / tabWidth).rounded())\n        if tabs.indices.contains(index) {\n            dragOffset = CGFloat(index) * tabWidth\n            activeTab = tabs[index]\n        }\n    }",
+        "caption": "A `TapGesture` attached alongside it handles plain taps by jumping straight to that tab's offset."
+      }
+    },
+    {
+      "heading": "3. Make the press feel physical",
+      "paragraphs": [
+        "While pressed, the pill scales to 1.3 and a 3 pt gray stroke capsule fades in around it. Wrapping the fill and stroke in `.compositingGroup()` keeps them scaling as one shape. Three view-level animations do the rest: `.bouncy` on `dragOffset`, `.bouncy` on the pressed state and `.smooth` on the active tab, so the icon colour changes softly as the pill lands.",
+        "The bar itself is a stack of capsules: a 1.5 pt gray stroke, `.background` at 80% opacity and `.ultraThinMaterial`, so content shows through slightly behind it."
+      ]
+    },
+    {
+      "heading": "4. Collapse the tabs for search with AnyLayout",
+      "paragraphs": [
+        "The search transition is a layout swap, not a separate view. The tabs sit in an `AnyLayout` that is an `HStackLayout` normally and a `ZStackLayout` when search is expanded. In the stacked state every tab shrinks to 45 pt, the inactive ones fade to zero, and the pill is hidden, so what's left looks like one round button showing the current tab. Tapping it collapses search again.",
+        "One level up, a second `AnyLayout` switches from `HStackLayout(spacing: 12)` to a leading `ZStackLayout` when the text field gains focus, and the tabs fade out so the field can use the full width. `.geometryGroup()` keeps the children animating with their parent's frame."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "let tabLayout = isSearchExpanded\n    ? AnyLayout(ZStackLayout())\n    : AnyLayout(HStackLayout(spacing: 0))\n\ntabLayout {\n    ForEach(tabs, id: \\.self) { tab in\n        TabItemView(tab,\n                    width: isSearchExpanded ? 45 : tabWidth,\n                    height: isSearchExpanded ? 45 : 56)\n            .opacity(isSearchExpanded ? (activeTab == tab ? 1 : 0) : 1)\n    }\n}\n.geometryGroup()",
+        "caption": "Because it is the same views in a different layout, SwiftUI animates each tab from its old frame to its new one."
+      }
+    }
+  ],
+  "faq": [
+    {
+      "q": "Why use simultaneousGesture instead of gesture?",
+      "a": "The tab needs both a drag (to slide the pill) and a tap (to select directly). Attaching both with `simultaneousGesture` lets each one fire without the other blocking it."
+    },
+    {
+      "q": "Does it replace TabView?",
+      "a": "It replaces the tab bar, not the content. Keep your own `activeTab` state and switch the screen content on it; the bar just reads and writes that binding."
+    },
+    {
+      "q": "Which iOS version does this need?",
+      "a": "The Zelcodes project targets iOS 27. The bar is drawn with capsules and `.ultraThinMaterial` rather than `glassEffect`, and it uses `AnyLayout`, `@FocusState` and `geometryGroup()`, all available well before iOS 26."
+    },
+    {
+      "q": "Can I add more tabs?",
+      "a": "Yes. Add cases to the tab enum. The bar shows up to four tabs when search is enabled and five without it, and the tab width adjusts to the space available within the 60 to 90 pt range."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same draggable tab bar."
+    }
+  ]
+}

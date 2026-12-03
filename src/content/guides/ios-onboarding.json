@@ -1,0 +1,86 @@
+{
+  "slug": "ios-onboarding",
+  "title": "How to build an Apple-style onboarding screen in SwiftUI (iOS 27)",
+  "metaDescription": "Build an onboarding pager in SwiftUI: screenshots in a drawn iPhone frame, per-page zoom with custom anchors, blurred text pages and Liquid Glass buttons.",
+  "question": "How do I build an onboarding screen in SwiftUI that pages through app screenshots and zooms into each feature?",
+  "answer": "Show the screenshots in a horizontal `ScrollView` with scrolling disabled and bind `.scrollPosition(id:)` to a `currentIndex`, so a Continue button drives the paging. Give each page a `zoomScale` and `zoomAnchor` and apply them with `scaleEffect` to the whole device frame, animate every change with `.interpolatingSpring(duration: 0.65, bounce: 0)`, and page the titles in a second scroll view that blurs out every page except the current one.",
+  "keywords": [
+    "SwiftUI onboarding screen",
+    "SwiftUI onboarding pager",
+    "iOS style onboarding SwiftUI",
+    "SwiftUI onboarding screenshots zoom",
+    "Liquid Glass onboarding SwiftUI",
+    "iOS 27 onboarding SwiftUI"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 6,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "The screen is a phone-shaped window onto a row of screenshots, with the title, a page indicator and a **Continue** button below. Each tap slides to the next screenshot and, on pages that highlight a detail, **zooms the whole phone** towards that part of the screen, for example the floating tab bar at the bottom or the top of the Photos library.",
+        "It is packaged as one view, `GlassOnBoarding(tint:hideBezels:items:onComplete:)`, where each item is a title, a subtitle, a screenshot and an optional zoom scale and anchor."
+      ]
+    },
+    {
+      "heading": "1. Page the screenshots with a disabled ScrollView",
+      "paragraphs": [
+        "Put every screenshot, each framed to the full available size, in an `HStack` inside a horizontal `ScrollView`. Turn off user scrolling with `.scrollDisabled(true)` and give `.scrollPosition(id:)` a read-only binding that returns `currentIndex`. Changing the index inside `withAnimation` then scrolls the row to that page, so the buttons are the only way to navigate."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "ScrollView(.horizontal) {\n    HStack(spacing: 12) {\n        ForEach(items.indices, id: \\.self) { index in\n            Image(uiImage: items[index].screenshot)\n                .resizable()\n                .aspectRatio(contentMode: .fit)\n                .clipShape(ConcentricRectangle(corners: .concentric, isUniform: true))\n                .frame(width: size.width, height: size.height)\n        }\n    }\n    .scrollTargetLayout()\n}\n.scrollDisabled(true)\n.scrollTargetBehavior(.viewAligned)\n.scrollPosition(id: .init(get: { currentIndex }, set: { _ in }))",
+        "caption": "A read-only scroll position binding turns the scroll view into a button-driven pager."
+      }
+    },
+    {
+      "heading": "2. Zoom into the feature on each page",
+      "paragraphs": [
+        "Each item has `zoomScale` (default 1) and `zoomAnchor` (default `.center`). The screenshot frame is flattened with `.compositingGroup()` and then scaled with `scaleEffect(item.zoomScale, anchor: item.zoomAnchor)`. Anchors can sit outside the 0 to 1 range: a scale of 1.3 anchored at `y: 1.1` pushes the zoom towards the bottom edge, and `y: -0.3` towards the top.",
+        "Because the index change, the scroll and the zoom all happen inside one `.interpolatingSpring(duration: 0.65, bounce: 0)`, the phone slides and zooms in a single movement."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "ScreenshotView()\n    .compositingGroup()\n    .scaleEffect(items[currentIndex].zoomScale,\n                 anchor: items[currentIndex].zoomAnchor)\n\n// Continue button\nwithAnimation(.interpolatingSpring(duration: 0.65, bounce: 0, initialVelocity: 0)) {\n    currentIndex = min(currentIndex + 1, items.count - 1)\n}\n\n// Sample item\n.init(id: 2, title: \"Floating Tab Bar\", subtitle: \"...\",\n      screenshot: UIImage(named: \"Screen4\"),\n      zoomScale: 1.3, zoomAnchor: .init(x: 0.5, y: 1.1))"
+      }
+    },
+    {
+      "heading": "3. Draw the device frame",
+      "paragraphs": [
+        "The bezel is drawn rather than loaded from an image: three strokes of the same `ConcentricRectangle` (6 pt white, 4 pt black, then a 6 pt black stroke inset by 4 pt) overlaid around the screenshots. The container's corner radius is scaled from the screenshot's real corner radius (180 px) by the ratio of the displayed height to the image height, so the bezel's curve matches the screenshot at any size.",
+        "The frame is only shown after the first screenshot's displayed size has been measured with `onGeometryChange`, and `hideBezels: true` turns it off."
+      ]
+    },
+    {
+      "heading": "4. Text, indicator and glass controls",
+      "bullets": [
+        "Titles and subtitles live in their own disabled, paging `ScrollView` bound to the same index. Every page except the current one has a 30 pt blur and zero opacity, so text blurs in and out as it slides.",
+        "The page indicator is a row of capsules: 25 pt wide and solid for the current page, 6 pt dots at 40% opacity for the rest.",
+        "The Continue button uses `.buttonStyle(.glassProminent)` with `.buttonSizing(.flexible)` and swaps to **Get Started** on the last page with a `.numericText()` content transition. The back button is a `.glass` circle.",
+        "When a page is zoomed, the phone grows behind the text panel, so a blurred black rectangle with a `.clear` glass effect fades in under the panel to keep the text readable. It is hidden on pages with no zoom."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Which iOS version does it need?",
+      "a": "The Zelcodes project targets iOS 27. It uses Liquid Glass APIs from iOS 26 (`glassEffect`, `.glass` and `.glassProminent` button styles) and `ConcentricRectangle` for the screenshot corners."
+    },
+    {
+      "q": "Can users swipe between pages?",
+      "a": "Not in this design. Both scroll views have scrolling disabled and the Continue and back buttons drive `currentIndex`, which keeps the screenshot, zoom and text in sync. You could add a drag gesture that changes the same index."
+    },
+    {
+      "q": "How do I zoom into a specific part of a screenshot?",
+      "a": "Set `zoomScale` above 1 and choose a `zoomAnchor` near the part you want to show. Anchors past the edges, such as `y: 1.1` or `y: -0.3`, push the zoom further towards the bottom or top of the phone."
+    },
+    {
+      "q": "What happens when the user finishes?",
+      "a": "On the last page the button reads **Get Started** and calls the `onComplete` closure, where you can save that onboarding was seen and dismiss the screen."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same iOS-style onboarding."
+    }
+  ]
+}

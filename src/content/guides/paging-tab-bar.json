@@ -1,0 +1,83 @@
+{
+  "slug": "paging-tab-bar",
+  "title": "How to build a swipeable paging tab bar in SwiftUI (iOS 27)",
+  "metaDescription": "Swipe between tabs or tap a Liquid Glass tab bar in SwiftUI and keep both in sync: a paged TabView plus a wrapped UITabBar bound to one selection.",
+  "question": "How do I make SwiftUI tabs that you can swipe between, with a tab bar that stays in sync?",
+  "answer": "Put your screens in a `TabView(selection:)` with `.tabViewStyle(.page(indexDisplayMode: .never))` so they page horizontally, and float a real `UITabBar` (wrapped in `UIViewRepresentable`) over the bottom. Bind both to the same `@State` selection: swiping updates the bar's highlight, and the bar's delegate writes taps back to the selection. Configure the bar with `UITabBarAppearance.configureWithDefaultBackground()` so it uses the system's own Liquid Glass material.",
+  "keywords": [
+    "SwiftUI swipe between tabs",
+    "SwiftUI TabView swipe gesture",
+    "paging tab bar SwiftUI",
+    "SwiftUI page TabView with tab bar",
+    "UITabBar in SwiftUI UIViewRepresentable",
+    "Liquid Glass tab bar SwiftUI"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 5,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "A standard SwiftUI `TabView` lets you tap tabs but not swipe between them. This pattern splits the job in two: a **paged `TabView`** handles the swiping, and a **native `UITabBar`** handles the bar. Both read and write one shared `selection`, so whichever the user touches, the other follows.",
+        "Because the paging comes from the system's page view controller, you get finger-tracked swipes, rubber-banding at the first and last page and velocity-based page changes without writing a single `DragGesture`."
+      ]
+    },
+    {
+      "heading": "1. Model the tabs as an Int enum",
+      "paragraphs": [
+        "Use an `Int`-backed `CaseIterable` enum so a tab maps directly to a `UITabBar` item index. Give each case a title, an outlined SF Symbol and a filled variant for the selected state (for example `house` and `house.fill`). Name it something like `AppTab` so it doesn't collide with SwiftUI's own `Tab` type."
+      ]
+    },
+    {
+      "heading": "2. Page the content and float the bar",
+      "paragraphs": [
+        "Stack the paged `TabView` and the bar in a `ZStack(alignment: .bottom)`. Let the pages ignore the bottom safe area so content scrolls underneath the bar and the glass has something to blur, and give each screen roughly 120 pt of bottom padding so its last row clears the bar."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "struct TabContainerView: View {\n    @State private var selection: AppTab = .home\n\n    var body: some View {\n        ZStack(alignment: .bottom) {\n            TabView(selection: $selection) {\n                HomeScreen().tag(AppTab.home)\n                WishlistScreen().tag(AppTab.wishlist)\n                ProfileScreen().tag(AppTab.profile)\n            }\n            .tabViewStyle(.page(indexDisplayMode: .never))\n            .ignoresSafeArea(.container, edges: .bottom)\n\n            NativeTabBar(selection: $selection)\n        }\n        .onChange(of: selection) {\n            UISelectionFeedbackGenerator().selectionChanged()\n        }\n    }\n}",
+        "caption": "One `@State` value is the single source of truth for both the pages and the bar."
+      }
+    },
+    {
+      "heading": "3. Wrap a real UITabBar",
+      "paragraphs": [
+        "Create the `UITabBar` in `makeUIView`, build its items from the enum, and set a `UITabBarAppearance` configured with `configureWithDefaultBackground()` for both `standardAppearance` and `scrollEdgeAppearance`. Using the default background instead of your own colours is what gives you the current system material, which is Liquid Glass on iOS 26 and later.",
+        "Sync in both directions: `updateUIView` sets `selectedItem` when the selection changes from a swipe (only if it differs, to avoid loops), and a `UITabBarDelegate` coordinator writes taps back to the binding."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "func makeUIView(context: Context) -> UITabBar {\n    let bar = UITabBar()\n    bar.delegate = context.coordinator\n    let appearance = UITabBarAppearance()\n    appearance.configureWithDefaultBackground()\n    bar.standardAppearance = appearance\n    bar.scrollEdgeAppearance = appearance\n    bar.items = AppTab.allCases.map {\n        UITabBarItem(title: $0.title,\n                     image: UIImage(systemName: $0.icon),\n                     selectedImage: UIImage(systemName: $0.selectedIcon))\n    }\n    bar.selectedItem = bar.items?[selection.rawValue]\n    return bar\n}\n\nfunc updateUIView(_ bar: UITabBar, context: Context) {\n    guard let items = bar.items else { return }\n    let item = items[selection.rawValue]\n    if bar.selectedItem != item { bar.selectedItem = item }\n}",
+        "caption": "The coordinator's `tabBar(_:didSelect:)` maps the tapped item's index back to an `AppTab`."
+      }
+    },
+    {
+      "heading": "4. Add haptics that feel instant",
+      "paragraphs": [
+        "Fire a selection haptic from `.onChange(of: selection)` so swipes and taps both get the same feedback. The project keeps one shared `UISelectionFeedbackGenerator` and calls `prepare()` up front, which removes the small delay a cold generator has on its first use."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Why not use SwiftUI's TabView for the bar too?",
+      "a": "A SwiftUI `TabView` can either show a tab bar or page with swipes, not both at once. Using a paged `TabView` for content and a wrapped `UITabBar` for the bar gives you both behaviours on one shared selection."
+    },
+    {
+      "q": "Which iOS version does this need?",
+      "a": "The Zelcodes project targets iOS 27. The bar gets Liquid Glass automatically from `configureWithDefaultBackground()` on iOS 26 and later; there is no custom glass code to maintain."
+    },
+    {
+      "q": "How do I add another tab?",
+      "a": "Add a case to the enum with its title and SF Symbols, and add the matching screen to the paged `TabView` with `.tag(...)`. The bar builds its items from `allCases`, so it picks up the new tab automatically."
+    },
+    {
+      "q": "Will vertical scrolling inside a page conflict with the swipe?",
+      "a": "No. Each screen is a normal vertical `ScrollView`, and the page view only claims horizontal swipes, so the two gestures don't interfere."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same paging tab bar."
+    }
+  ]
+}

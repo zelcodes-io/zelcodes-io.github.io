@@ -1,0 +1,82 @@
+{
+  "slug": "apple-store-tab-scroll",
+  "title": "How to build a hide-on-scroll tab bar in SwiftUI (iOS 27)",
+  "metaDescription": "Hide the SwiftUI tab bar when the user scrolls down and bring it back on scroll up, using onScrollGeometryChange, a direction anchor and toolbarVisibility.",
+  "question": "How do I hide the tab bar when scrolling down and show it again when scrolling up in SwiftUI?",
+  "answer": "Read the scroll offset with `onScrollGeometryChange`, remember the offset where the scroll direction last changed, and hide the bar with `.toolbarVisibility(.hidden, for: .tabBar)` once the user has scrolled more than a threshold (50 pt) past that point. Only update the visibility while `onScrollPhaseChange` reports `.interacting`, so the bar follows the finger and not momentum, and animate the change with `.smooth(duration: 0.3, extraBounce: 0)`.",
+  "keywords": [
+    "SwiftUI hide tab bar on scroll",
+    "hide TabView tab bar when scrolling SwiftUI",
+    "toolbarVisibility tabBar SwiftUI",
+    "SwiftUI tab bar show on scroll up",
+    "onScrollGeometryChange scroll direction",
+    "iOS 27 tab bar scroll behavior SwiftUI"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 5,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "The tab bar slips away as you scroll down a feed and comes back as soon as you scroll up, like a shopping app that wants the content to have the whole screen. SwiftUI already knows how to hide and show a `TabView`'s bar with `.toolbarVisibility(_:for: .tabBar)`, so the work is deciding **when** to flip that value.",
+        "The decision uses three things: the live content offset, an **anchor offset** saved every time the scroll direction changes, and the current scroll phase. The bar hides once you have travelled far enough down from the anchor and reappears after a short scroll back up."
+      ]
+    },
+    {
+      "heading": "1. Track the offset and the direction change",
+      "paragraphs": [
+        "Attach `onScrollGeometryChange` to the tab's `ScrollView` and read `contentOffset.y + contentInsets.top`, which is 0 at the very top. Compare the old and new values to get the direction. When the direction flips, store the current offset as the new anchor, then compare the distance from the anchor with a 50 pt threshold."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "ScrollView(.vertical) { StoreFeed() }\n    .onScrollGeometryChange(for: CGFloat.self) {\n        $0.contentOffset.y + $0.contentInsets.top\n    } action: { oldValue, newValue in\n        let threshold: CGFloat = 50\n        let movingDown = oldValue < newValue\n        if self.movingDown != movingDown {\n            // New anchor. If the bar is hidden, push the anchor 60 pt back\n            // so a short scroll up (about 10 pt) is enough to reveal it.\n            anchor = newValue - (visibility == .hidden ? threshold + 10 : 0)\n            self.movingDown = movingDown\n        }\n        if scrollPhase == .interacting {\n            visibility = newValue - anchor > threshold ? .hidden : .visible\n        }\n    }\n    .onScrollPhaseChange { _, newPhase in scrollPhase = newPhase }\n    .toolbarVisibility(visibility, for: .tabBar)\n    .animation(.smooth(duration: 0.3, extraBounce: 0), value: visibility)",
+        "caption": "Hide after 50 pt of downward travel, reveal after roughly 10 pt back up."
+      }
+    },
+    {
+      "heading": "2. Make the reveal quicker than the hide",
+      "paragraphs": [
+        "If the anchor were simply the turning point, the user would have to scroll 50 pt back up before the bar returned, which feels sluggish. When the bar is hidden and the direction changes, the anchor is stored **60 pt** behind the current offset (the 50 pt threshold plus an extra 10 pt). The distance from the anchor starts above the threshold, so the bar stays hidden for the first 10 pt and then comes back.",
+        "Hiding stays deliberate: from a visible bar, the anchor is the turning point itself, so small jitters while reading never hide it."
+      ]
+    },
+    {
+      "heading": "3. Only react while the finger is on the screen",
+      "paragraphs": [
+        "Store the phase from `onScrollPhaseChange` and only write the new visibility when it is `.interacting`. Momentum after a flick, rubber-banding at the edges and programmatic scrolls then leave the bar as it was, so it only moves in response to what the user is actually doing.",
+        "The offset and anchor keep updating in every phase, so the next drag starts from correct numbers."
+      ]
+    },
+    {
+      "heading": "4. Put it in a native TabView",
+      "bullets": [
+        "Apply the modifiers to the content of a single `Tab`, so other tabs keep their bar.",
+        "Animate with `.animation(.smooth(duration: 0.3, extraBounce: 0), value: visibility)` so the bar glides without overshoot.",
+        "The demo also uses a search tab (`Tab(role: .search)`) and a `.tabViewBottomAccessory` promo strip, which work with the same `TabView`.",
+        "Because it is the system bar, Liquid Glass styling, accessibility and safe areas all keep working."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Why not just compare the offset with the previous frame?",
+      "a": "Frame-to-frame comparisons flip the bar on every tiny change in direction, which makes it flicker. Measuring the distance from the point where the direction last changed adds a deliberate threshold in each direction."
+    },
+    {
+      "q": "Does the tab bar hide for programmatic scrolls or momentum?",
+      "a": "No. The visibility is only written while the scroll phase is `.interacting`, so the bar follows the user's finger and ignores deceleration and scrolls started by code."
+    },
+    {
+      "q": "Which iOS version does this need?",
+      "a": "The Zelcodes project targets iOS 27. `onScrollGeometryChange` and `onScrollPhaseChange` need iOS 18, `toolbarVisibility(_:for:)` needs iOS 18, and the bottom accessory (`tabViewBottomAccessory`) needs iOS 26."
+    },
+    {
+      "q": "Can I use it with a custom tab bar?",
+      "a": "Yes. Keep the same offset, anchor and phase logic and drive your own view's offset or opacity from the visibility value instead of `toolbarVisibility`."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same hide-on-scroll tab bar."
+    }
+  ]
+}

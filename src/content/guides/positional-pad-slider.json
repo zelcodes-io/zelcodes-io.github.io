@@ -1,0 +1,86 @@
+{
+  "slug": "positional-pad-slider",
+  "title": "How to build a Photos-style positional pad slider in SwiftUI (iOS 27)",
+  "metaDescription": "Build a 2D dot-grid pad in SwiftUI that sets X and Y in one drag: dots swell near the finger, then snap to a cell with its row and column highlighted.",
+  "question": "How do I make a 2D pad slider in SwiftUI that picks an X and Y value with one drag?",
+  "answer": "Draw an 11 × 11 grid of small circles, attach a `DragGesture(minimumDistance: 0)` and, on every change, give each dot a scale and opacity based on its distance from the finger. Convert the clamped finger location into a normalised `CGPoint` (0 to 1 on each axis) and write it to a `@Binding`. When the finger lifts, snap the indicator to the nearest cell, zoom that dot to 3× and highlight its whole row and column.",
+  "keywords": [
+    "SwiftUI 2D slider",
+    "SwiftUI XY pad",
+    "SwiftUI position pad",
+    "dot grid slider SwiftUI",
+    "SwiftUI DragGesture grid",
+    "two dimensional slider iOS"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 5,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "The pad is a square of evenly spaced dots. While you drag, a larger circle follows your finger and the dots around it **swell and brighten in proportion to how close they are**, like a lens moving over the grid. When you let go, the circle shrinks into the nearest dot, that dot zooms up, and its row and column stay bright while the rest of the grid dims.",
+        "The control itself only exposes one thing: a `@Binding var position: CGPoint` where both `x` and `y` run from 0 to 1. In the demo that value drives a shadow offset on an image, but it can drive anything with two axes."
+      ]
+    },
+    {
+      "heading": "1. Lay out the grid as rows of dots",
+      "paragraphs": [
+        "Keep a small config: `count` (11 dots per side by default), `size` (140 pt), `circleSize` (4 pt), `touchPointSize` (35 pt) and an `influenceRadius` (60 pt). Each cell is `size / count` points wide, and each dot is centred in its cell.",
+        "Store a `scale` and `opacity` per dot in `@State`, then render nested `ForEach` loops inside a `VStack` of `HStack`s. Keeping the values in state means you can change them inside `withAnimation` and SwiftUI animates every dot at once."
+      ]
+    },
+    {
+      "heading": "2. Scale dots by distance from the finger",
+      "paragraphs": [
+        "On each drag update, loop over every dot, measure its distance to the finger and turn that into a 0 to 1 `proximity` value using the influence radius. Dots right under the finger get a scale near 1.7 and full opacity; dots outside the radius fall back to 0.7 scale and 0.1 opacity.",
+        "When the drag ends, switch to the resting look: the selected dot zooms to 3×, dots in the active row or column sit at full opacity, and everything else drops to 0.3."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "for row in rows.indices {\n    for column in rows[row].columns.indices {\n        let dx = location.x - CGFloat(column) * itemSize\n        let dy = location.y - CGFloat(row) * itemSize\n        let distance = sqrt(dx * dx + dy * dy)\n        let proximity = 1 - min(distance / config.influenceRadius, 1)\n\n        let isActive = activeRow == row || activeColumn == column\n        let isSelected = activeRow == row && activeColumn == column\n\n        rows[row].columns[column].scale = isDragging\n            ? 0.7 + proximity\n            : (isSelected ? 3 : 1)\n        rows[row].columns[column].opacity = isDragging\n            ? 0.1 + proximity\n            : (isActive ? 1 : 0.3)\n    }\n}",
+        "caption": "One pass over the grid sets every dot's scale and opacity, for both the dragging and resting states."
+      }
+    },
+    {
+      "heading": "3. Clamp the drag and map it to 0...1",
+      "paragraphs": [
+        "Use `DragGesture(minimumDistance: 0)` in a named coordinate space so a single tap also counts, and store the location in a `@GestureState` so it resets to `nil` automatically when the finger lifts. Clamp the location to half a cell from each edge, so the finger can never select a point outside the outer dots.",
+        "To produce the output value, map the range `itemSize / 2 ... size - itemSize / 2` onto `0 ... 1` for each axis. The reverse mapping is used when the binding changes from outside, so the pad can be set programmatically as well as by dragging."
+      ],
+      "code": {
+        "language": "swift",
+        "code": ".gesture(\n    DragGesture(minimumDistance: 0, coordinateSpace: .named(\"PAD\"))\n        .updating($dragLocation) { value, out, _ in\n            let half = itemSize / 2\n            out = CGPoint(\n                x: min(max(value.location.x, half), config.size - half),\n                y: min(max(value.location.y, half), config.size - half)\n            )\n        }\n)\n.onChange(of: dragLocation) { old, new in\n    handleDrag(from: old, to: new) // new == nil means the finger lifted\n}",
+        "caption": "A `@GestureState` location gives you a clean start, update and end signal from one `onChange`."
+      }
+    },
+    {
+      "heading": "4. Animate only the start and the end",
+      "paragraphs": [
+        "Inside `handleDrag`, check the old and new values. When `old` is `nil` the drag has just started, so wrap the state change in `withAnimation(.easeInOut(duration: 0.2))` and the indicator grows from a zoomed dot into the 35 pt touch circle. Mid-drag updates are applied without an animation so the indicator tracks the finger exactly.",
+        "When `new` is `nil` the finger has lifted. Work out the active row and column from the last location, then animate back to the resting state with the same 0.2 second ease. The indicator's offset moves from the raw finger position to the snapped cell origin, which is what makes it look like it drops into the grid."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "What value does the pad return?",
+      "a": "A `CGPoint` where `x` and `y` are each between 0 and 1, with (0, 0) at the top-left dot and (1, 1) at the bottom-right. Multiply or remap it to whatever range you need, such as a shadow offset of -30 to 30 pt."
+    },
+    {
+      "q": "Can I change the number of dots?",
+      "a": "Yes. Change `count` in the config. The project keeps it at 15 or below, since every dot is its own view and is updated on each drag change. Adding `.drawingGroup()` to the grid can help if you push the count higher."
+    },
+    {
+      "q": "Can I set the position from code?",
+      "a": "Yes. The pad watches its `position` binding and, when it changes while you are not dragging, recalculates the active cell, indicator offset and dot states from the new value."
+    },
+    {
+      "q": "Which iOS version does this need?",
+      "a": "The Zelcodes project targets iOS 27. The pad itself uses only `DragGesture`, `@GestureState` and `onChange(of:)` with old and new values (iOS 17+); the `glassEffect()` used on the demo's value label is iOS 26+."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same positional pad slider."
+    }
+  ]
+}

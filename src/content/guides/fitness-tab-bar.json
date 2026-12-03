@@ -1,0 +1,87 @@
+{
+  "slug": "fitness-tab-bar",
+  "title": "How to build a Fitness-style expanding search tab bar in SwiftUI (iOS 27)",
+  "metaDescription": "Build a Liquid Glass tab bar whose search pill grows across the bar in SwiftUI: glass capsules, a visualEffect slide and a no-bounce spring.",
+  "question": "How do I make a tab bar where the search button expands into a search field and pushes the tabs aside in SwiftUI?",
+  "answer": "Put the tab pills and a search capsule in one `HStack` inside a horizontal `ScrollView`. When search opens, give the search capsule a fixed width (the bar width minus room for one small button) and slide the whole row left with `visualEffect` so it ends flush with the trailing edge. The last tab turns into a small glass button that closes search, and every change runs on one `.interpolatingSpring(duration: 0.3, bounce: 0)` so the tabs and the search field move together.",
+  "keywords": [
+    "SwiftUI expanding search bar",
+    "SwiftUI tab bar search animation",
+    "Liquid Glass tab bar SwiftUI",
+    "SwiftUI glassEffect capsule tabs",
+    "SwiftUI search field expand animation",
+    "iOS 27 custom tab bar SwiftUI"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 5,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "The bar is a row of Liquid Glass capsules: one per tab, then a round search button. Tapping search makes that button **grow into a text field that fills the bar**, while the tabs slide off to the left. Only the last tab's slot stays on screen, swapped for a small grid button that collapses search again.",
+        "Nothing is removed or re-inserted for the slide. The row keeps its normal layout; it is simply offset sideways by exactly the amount that pushes the search capsule against the trailing edge."
+      ]
+    },
+    {
+      "heading": "1. Lay the tabs out as glass capsules",
+      "paragraphs": [
+        "Each tab is a `Text` with 15 pt horizontal padding, 45 pt tall, in a `.glassEffect(.regular.interactive(), in: .capsule)`. The selected tab gets a solid capsule fill (black in light mode, white in dark mode) with inverted text. The row lives in a horizontal `ScrollView` that is 50 pt tall, with `scrollClipDisabled()` so the glass isn't cut off at the edges.",
+        "Selection changes are animated on the same spring as the search, so the solid pill glides between tabs."
+      ]
+    },
+    {
+      "heading": "2. Slide the row with visualEffect",
+      "paragraphs": [
+        "Measure the bar's width with `onGeometryChange`. In `visualEffect`, read the row's frame in `.scrollView` space and, when search is expanded, offset it left by `rect.maxX - viewWidth`. That moves the row's trailing edge onto the bar's trailing edge whatever the scroll position was, and scrolling is disabled while search is open."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "ScrollView(.horizontal) {\n    HStack(spacing: 12) {\n        ForEach(items, id: \\.self) { ItemView($0) }\n        ExpandableSearchBar()\n    }\n    .padding(.horizontal, 15)\n    .visualEffect { [isSearchExpanded, viewSize] content, proxy in\n        let rect = proxy.frame(in: .scrollView)\n        let maxX = rect.maxX - viewSize.width\n        return content.offset(x: isSearchExpanded ? -maxX : 0)\n    }\n}\n.frame(height: 50)\n.scrollDisabled(isSearchExpanded)\n.scrollClipDisabled()\n.onGeometryChange(for: CGSize.self) { $0.size } action: { viewSize = $0 }",
+        "caption": "The offset is computed from live geometry, so it works for any number of tabs."
+      }
+    },
+    {
+      "heading": "3. Grow the search capsule to a fitted width",
+      "paragraphs": [
+        "Collapsed, the search capsule is just a 60 pt wide magnifying glass. Expanded, its icon area shrinks to 40 pt, a `TextField` appears next to it, and the capsule gets a fixed width of `viewWidth - 102`: 30 pt of horizontal padding, 12 pt of spacing and the 60 pt close button that replaces the last tab.",
+        "Because the frame, padding and glass shape all change inside one animation, the capsule visibly stretches rather than cross-fading."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "ZStack(alignment: .trailing) {\n    HStack(spacing: 0) {\n        Image(systemName: \"magnifyingglass\")\n            .frame(width: isSearchExpanded ? 40 : 60)\n        if isSearchExpanded {\n            TextField(hint, text: $searchText).focused($isKeyboardActive)\n        }\n    }\n    .frame(height: 45)\n    .glassEffect(.regular.interactive(), in: .capsule)\n    .gesture(TapGesture().onEnded {\n        withAnimation(animation) { isSearchExpanded = true }\n    }, isEnabled: !isSearchExpanded)\n    .padding(.trailing, isKeyboardActive ? 57 : 0)\n}\n.frame(width: isSearchExpanded ? viewWidth - 102 : nil)\n\nlet animation = Animation.interpolatingSpring(duration: 0.3, bounce: 0, initialVelocity: 0)",
+        "caption": "One no-bounce spring drives the width, the icon size and the trailing padding."
+      }
+    },
+    {
+      "heading": "4. Handle the keyboard and the header",
+      "bullets": [
+        "When the text field gains focus, the search capsule gains 57 pt of trailing padding (a 45 pt button plus 12 pt spacing) to reveal a round glass **xmark** button that dismisses the keyboard.",
+        "A `@FocusState` reports keyboard changes back through an `onSearchActivated` closure, and the screen uses it to hide the large title with `.snappy`, so the search bar moves up while typing.",
+        "While search is open the tabs are disabled and their glass stops being interactive, so stray taps can't change the selection.",
+        "The bar is placed in `.safeAreaInset(edge: .top)` above a normal `ScrollView`, so content scrolls under it."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Which iOS version does this need?",
+      "a": "The Zelcodes project targets iOS 27. It relies on `glassEffect` (iOS 26+) for the Liquid Glass capsules; `visualEffect` and `onGeometryChange` are available on earlier versions."
+    },
+    {
+      "q": "Is this a replacement for TabView?",
+      "a": "No. It is a custom top bar of tab pills plus search that you place above your content. It updates a `selection` binding, and you decide what each tab shows, as the demo does with its workout list."
+    },
+    {
+      "q": "Why use visualEffect instead of hiding the tabs?",
+      "a": "Removing tabs would change the row's layout and make the search capsule jump. Offsetting the whole row with `visualEffect` keeps the layout stable and only moves it, so the tabs slide out while the search pill stretches in one motion."
+    },
+    {
+      "q": "How do I close the search?",
+      "a": "Tap the grid button that replaces the last tab. It clears keyboard focus and sets `isSearchExpanded` back to `false` on the same spring. The xmark button only dismisses the keyboard and leaves search expanded."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same expanding search tab bar."
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+{
+  "slug": "scroll-toolbar-effect",
+  "title": "How to build a scroll-aware toolbar with sliding titles in SwiftUI (iOS 27)",
+  "metaDescription": "Make SwiftUI toolbar titles, subtitles and action buttons appear as their on-page versions scroll away, using onGeometryChange and the native toolbar.",
+  "question": "How do I show the title in the navigation bar only after the header scrolls off screen in SwiftUI?",
+  "answer": "Attach `onGeometryChange(for: Bool.self)` to the header title and return `true` once its global `minY` has moved up by more than its own height, then store that in an optional `title` state. Put the title in a `ToolbarItem(placement: .title)` that only renders when `title` is non-nil, with an offset and blur-replace transition and an `.easeInOut(duration: 0.3)` animation. Do the same for an in-page button to slide a primary action into the toolbar, and for section headers to drive a rolling subtitle.",
+  "keywords": [
+    "SwiftUI show title on scroll",
+    "SwiftUI toolbar title scroll offset",
+    "onGeometryChange scroll SwiftUI",
+    "SwiftUI navigation bar subtitle scroll",
+    "SwiftUI collapsing header toolbar",
+    "iOS 27 toolbar scroll effect"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 6,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "The page starts with a large header: a club name, some stats and a **Join** button. The toolbar is empty apart from back, search and more buttons. As you scroll, three things react on their own: the name slides into the toolbar as a title once the big name has scrolled off, an orange **Add** button appears in the toolbar once the Join button has gone, and the current day's section header (such as \"Tomorrow / Thursday\") becomes a small subtitle under the title, rolling to the next day as you pass it.",
+        "Nothing here measures a scroll offset directly. Each element that matters reports a single `Bool` about its own position, and the toolbar animates when those booleans flip. The bar itself is the **native SwiftUI toolbar**, so you keep the system's glass background, back button and accessibility."
+      ]
+    },
+    {
+      "heading": "1. Detect when an element has scrolled away",
+      "paragraphs": [
+        "`onGeometryChange(for:of:action:)` runs a transform on every layout pass but only calls the action when the transformed value changes. Transform the geometry into a `Bool` and the action only fires when the element leaves the screen or comes back, not on every scroll frame.",
+        "For the header title and the Join button, compare the element's `minY` in the `.global` space with its own height (minus 5 pt): once it has moved up past the top of the screen by its height, it is considered gone."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "Text(\"SwiftUI Club\")\n    .font(.title.bold())\n    .onGeometryChange(for: Bool.self) { proxy in\n        let height = abs(proxy.size.height - 5)\n        let minY = proxy.frame(in: .global).minY\n        return -minY > height\n    } action: { hasScrolledAway in\n        title = hasScrolledAway ? \"SwiftUI Club\" : nil\n    }",
+        "caption": "Because the transform returns a `Bool`, the action does not run on every scroll frame."
+      }
+    },
+    {
+      "heading": "2. Build the toolbar as a reusable modifier",
+      "paragraphs": [
+        "Wrap the toolbar in a `customToolBar(isPrimaryActionVisible:title:subtitle:leading:trailing:primaryAction:)` modifier so any screen can use it. Inside, it uses standard `ToolbarItem`s: leading content in `.topBarLeading`, trailing buttons in `.topBarTrailing`, and a second `.topBarTrailing` item for the primary action that is only added when `isPrimaryActionVisible` is `true`. Adding and removing that item is animated with `.bouncy(duration: 0.3, extraBounce: 0)`.",
+        "Set `.navigationBarTitleDisplayMode(.inline)` and, by default, hide the system back button so you can supply your own leading view. Pass `navBackButtonHidden: false` and an empty leading view to keep the native back button."
+      ]
+    },
+    {
+      "heading": "3. Animate the title and subtitle in the principal slot",
+      "paragraphs": [
+        "A toolbar title item sizes itself to its content, which makes text jump as it appears. To avoid that, the `.title` item contains a `Text` of 50 spaces as a fixed-width placeholder, and the real title and subtitle are drawn in an overlay aligned to the leading edge.",
+        "The title uses a combined offset-and-blur transition. The subtitle uses `.contentTransition(.numericText())` so changing from one day to the next rolls the characters. `.compositingGroup()` and `.geometryGroup()` keep the stack animating as one unit."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "ToolbarItem(placement: .title) {\n    Text(String(repeating: \" \", count: 50))\n        .overlay(alignment: .leading) {\n            VStack(alignment: .leading, spacing: subtitle == nil ? 0 : 2) {\n                if let title {\n                    Text(title).font(.callout).fontWeight(.semibold)\n                        .transition(.offset(y: 10).combined(with: AnyTransition(.blurReplace)))\n                }\n                ZStack {\n                    if let subtitle {\n                        Text(subtitle).font(.caption2).foregroundStyle(.gray)\n                            .contentTransition(.numericText())\n                    }\n                }\n                .opacity(subtitle == nil ? 0 : 1)\n            }\n            .compositingGroup()\n            .geometryGroup()\n        }\n        .lineLimit(1)\n        .animation(.easeInOut(duration: 0.3), value: title)\n        .animation(.easeInOut(duration: 0.3), value: subtitle)\n}",
+        "caption": "The invisible placeholder gives the title item a stable width."
+      }
+    },
+    {
+      "heading": "4. Turn section headers into a rolling subtitle",
+      "paragraphs": [
+        "Each day section's header reports whether it has scrolled more than 25 pt past the top of the scroll view, using `frame(in: .scrollView).minY`. When a header crosses that line it becomes the active index; when it scrolls back down, the previous index becomes active again (or none, for the first section). An `onChange` on that index sets the `subtitle` string.",
+        "To make it look as if the header moved into the toolbar, the in-page header fades to 0 opacity while it is the active subtitle, using the scoped `.animation(.smooth(duration: 0.35, extraBounce: 0)) { content in ... }` form so only the opacity is animated."
+      ]
+    },
+    {
+      "heading": "5. Ignore the push transition on detail screens",
+      "paragraphs": [
+        "On a screen pushed onto a `NavigationStack`, geometry is reported during the push animation, which can briefly trigger the effects. The second example in the project gates every check behind an `activateEffects` flag that a `.task` sets to `true` after a 0.01 second sleep, so the toolbar only starts reacting once the view has settled."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Do I need to track the scroll offset with a PreferenceKey?",
+      "a": "No. Each element reports its own position with `onGeometryChange`, transformed to a `Bool`. That is simpler than passing a raw offset around and only updates state when something actually crosses a threshold."
+    },
+    {
+      "q": "Is this a custom navigation bar?",
+      "a": "No. It is the system toolbar with standard `ToolbarItem` placements, wrapped in a modifier. That keeps the native background, back-swipe gesture and button styling."
+    },
+    {
+      "q": "Can I keep the system back button?",
+      "a": "Yes. Pass `navBackButtonHidden: false` and an empty leading view. The project's second example does exactly this on a pushed detail screen."
+    },
+    {
+      "q": "Which iOS version does this need?",
+      "a": "The Zelcodes project targets iOS 27. The scroll detection uses `onGeometryChange` and the `.scrollView` coordinate space, while `.buttonStyle(.glassProminent)` and `.buttonSizing(.flexible)` on the buttons are iOS 26+ APIs."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same scroll toolbar effect."
+    }
+  ]
+}

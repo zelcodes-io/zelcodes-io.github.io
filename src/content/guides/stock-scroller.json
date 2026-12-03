@@ -1,0 +1,94 @@
+{
+  "slug": "stock-scroller",
+  "title": "How to build an auto-scrolling stock ticker header in SwiftUI (iOS 27)",
+  "metaDescription": "Build an endlessly looping stock ticker in SwiftUI that replaces the header when a news sheet is pulled up: repeated items, offset resets and a timer.",
+  "question": "How do I make an infinite auto-scrolling stock ticker in SwiftUI that shows when a sheet is expanded?",
+  "answer": "Render your items once in a horizontal `ScrollView`, then append just enough repeated copies to fill the screen. Read the offset with `onScrollGeometryChange` and, once it passes the width of the original set, jump back with `scrollPosition.scrollTo(x:)` inside a transaction that sets `scrollPositionUpdatePreservesVelocity`, while a timer nudges the offset forward a fraction of a point every 10 ms. Bind the sheet's detent with `presentationDetents(_:selection:)` and swap the header for the ticker when the sheet reaches its top detent.",
+  "keywords": [
+    "SwiftUI infinite scroll ticker",
+    "SwiftUI auto scrolling carousel",
+    "looping ScrollView SwiftUI",
+    "stock ticker SwiftUI",
+    "SwiftUI presentationDetents selection",
+    "SwiftUI marquee horizontal scroll"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 6,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "The screen has a normal header (title, date and a couple of buttons) and a news sheet that never goes away. When the user drags the sheet to its tallest detent, the sheet covers most of the screen, so the header fades out and a **live ticker of stock tiles** fades in at the same spot, scrolling sideways on its own forever.",
+        "The ticker is a regular horizontal `ScrollView`, not a hand-rolled offset animation. That means the user can still flick it, and the loop is created by quietly resetting the scroll position whenever it runs past the original set of items."
+      ]
+    },
+    {
+      "heading": "1. Drive the header from the sheet's detent",
+      "paragraphs": [
+        "Give the sheet three detents (`.height(150)`, `.fraction(0.4)` and `.fraction(0.91)`) and pass a `selection` binding so you always know which one is active. `.presentationBackgroundInteraction(.enabled)` keeps the screen behind the sheet usable, and `.interactiveDismissDisabled()` stops the sheet from being swiped away.",
+        "The header then just checks whether the current detent is the top one. The ticker lives in an `.overlay` of the header and is only inserted when needed, with an opacity transition and a `.snappy` animation."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "let showTicker = currentDetent == .fraction(0.91)\n\nHeaderContent()\n    .opacity(showTicker ? 0 : 1)\n    .overlay {\n        if showTicker {\n            LoopingScrollView(itemWidth: 180, data: stocks) { stock, _ in\n                StockTile(stock)\n            }\n            .transition(.opacity)\n        }\n    }\n    .frame(height: 80)\n    .animation(.snappy(duration: 0.3, extraBounce: 0), value: showTicker)\n\n// On the sheet's content:\n.presentationDetents([.height(150), .fraction(0.4), .fraction(0.91)],\n                     selection: $currentDetent)",
+        "caption": "The header and the ticker share one 80 pt slot; the detent decides which one is visible."
+      }
+    },
+    {
+      "heading": "2. Repeat only as many items as the screen needs",
+      "paragraphs": [
+        "Inside the scroll view, an `HStack` holds the original items followed by a second `HStack` of repeated items. The number of repeats comes from the container width: `(containerWidth / (itemWidth + spacing)).rounded() + 1`, read with `onScrollGeometryChange` on `containerSize.width`. Each repeated item uses `index % data.count`, so the copies continue the list in order.",
+        "That extra copy of one screen's worth of tiles is what lets the reset in the next step happen without the user seeing a jump."
+      ]
+    },
+    {
+      "heading": "3. Reset the offset without breaking the scroll",
+      "paragraphs": [
+        "Watch the horizontal offset (`contentOffset.x + contentInsets.leading`). The width of one full set is `data.count * (itemWidth + spacing)`. When the offset goes past it, scroll back by that amount; when it goes below zero (scrolling backwards), scroll forward to it. Because the repeated tiles look exactly like the start of the list, the swap is invisible.",
+        "Doing the reset inside a `Transaction` with `scrollPositionUpdatePreservesVelocity = true` keeps a flick's momentum going, so the loop also works while the user is scrolling by hand."
+      ],
+      "code": {
+        "language": "swift",
+        "code": ".onScrollGeometryChange(for: CGFloat.self) {\n    $0.contentOffset.x + $0.contentInsets.leading\n} action: { _, offset in\n    currentOffset = offset\n    let setWidth = CGFloat(data.count) * (itemWidth + spacing)\n    let forward = min(setWidth - offset, 0)\n\n    guard forward < 0 || offset < 0 else { return }\n    var transaction = Transaction()\n    transaction.scrollPositionUpdatePreservesVelocity = true\n    withTransaction(transaction) {\n        if offset < 0 {\n            scrollPosition.scrollTo(x: setWidth)   // backward wrap\n        } else {\n            scrollPosition.scrollTo(x: forward)    // forward wrap\n        }\n    }\n}",
+        "caption": "`scrollPosition` is a `ScrollPosition` bound with `.scrollPosition($scrollPosition)`."
+      }
+    },
+    {
+      "heading": "4. Auto-scroll with a timer",
+      "paragraphs": [
+        "Movement comes from a `Timer.publish(every: 0.01, on: .main, in: .default)` that calls `scrollPosition.scrollTo(x: currentOffset + scrollingSpeed)` on every tick. The default speed is 0.7 pt per tick, and the wrap logic above takes care of the rest, so the ticker never reaches an end."
+      ]
+    },
+    {
+      "heading": "5. Build the tiles with Swift Charts",
+      "bullets": [
+        "Each tile is 180 pt wide: name, price and percentage change on the left, a small sparkline on the right.",
+        "The sparkline is a `Chart` with a `LineMark` and an `AreaMark` per point, the area at 20% opacity.",
+        "Hide the chrome with `.chartLegend(.hidden)`, `.chartXAxis(.hidden)` and `.chartYAxis(.hidden)`, and give it a 15 pt height.",
+        "Colour the change and the chart green or red depending on whether the change string starts with a minus sign."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Does the ticker loop in both directions?",
+      "a": "Yes. A forward scroll past the original set jumps back by one set width, and scrolling below zero jumps forward to the set width, so both directions wrap."
+    },
+    {
+      "q": "Can the user still swipe the ticker?",
+      "a": "Yes. It is a normal horizontal `ScrollView`, and the position reset runs inside a transaction with `scrollPositionUpdatePreservesVelocity`, so a flick keeps its momentum across the wrap."
+    },
+    {
+      "q": "Why not just animate an offset on an HStack?",
+      "a": "An offset animation needs its own wrap maths and can't be dragged. Using `ScrollPosition` and `onScrollGeometryChange` gives you scrolling, momentum and an easy way to read and set the offset."
+    },
+    {
+      "q": "Which iOS version does this need?",
+      "a": "The Zelcodes project targets iOS 27. The ticker relies on `ScrollPosition` and `onScrollGeometryChange`, which need iOS 18 or later, and the sparklines use Swift Charts."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same stock ticker header."
+    }
+  ]
+}

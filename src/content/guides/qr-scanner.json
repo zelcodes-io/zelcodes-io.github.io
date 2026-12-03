@@ -1,0 +1,96 @@
+{
+  "slug": "qr-scanner",
+  "title": "How to build a Dynamic Island QR scanner in SwiftUI (iOS 27)",
+  "metaDescription": "Build a QR scanner that grows out of the Dynamic Island in SwiftUI: a clear full-screen cover, a pill-to-square spring, a scan line and AVFoundation detection.",
+  "question": "How do I make a QR code scanner that expands out of the Dynamic Island in SwiftUI?",
+  "answer": "Present a full-screen cover with a clear background and no presentation animation, then draw a black `ConcentricRectangle` that starts at the Dynamic Island's size and position (about 120 × 36 pt, 11 pt from the top) and springs into a square camera viewfinder. Inside it, show an `AVCaptureVideoPreviewLayer` and read codes with an `AVCaptureMetadataOutput` set to `.qr`. When a code is found, pass the string to a closure and spring the square back into the island.",
+  "keywords": [
+    "SwiftUI QR code scanner",
+    "Dynamic Island QR scanner SwiftUI",
+    "AVFoundation QR scanner SwiftUI",
+    "SwiftUI camera scanner animation",
+    "AVCaptureMetadataOutput QR SwiftUI",
+    "iOS 27 QR scanner SwiftUI"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 6,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "The scanner **begins life as a copy of the Dynamic Island**: a black shape with the island's size, sitting exactly on top of it. When scanning starts, that shape springs open into a square viewfinder near the top of the screen while a material backdrop fades in behind it. When a code is read, or the user taps outside, it springs back down to island size and disappears.",
+        "The whole thing is wrapped in one modifier, `.qrScanner(isScanning: $isScanning) { code in ... }`, so any screen can open the scanner by flipping a `Bool` and receive the decoded string in a closure."
+      ]
+    },
+    {
+      "heading": "1. Host it in a clear, non-animated full-screen cover",
+      "paragraphs": [
+        "A `fullScreenCover` puts the scanner above navigation bars and tab bars, but its default slide-up animation would ruin the illusion. Toggle the cover inside a `Transaction` with `disablesAnimations = true`, and give it `.presentationBackground(.clear)` so the app stays visible underneath. The cover's own content then handles every bit of motion.",
+        "Closing works the same way in reverse: the content collapses back into the island first, and only when the shape has gone does the modifier dismiss the cover, again without animation."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "content\n    .fullScreenCover(isPresented: $showCover) {\n        ScannerView(onClose: { setCover(false) }, onScan: onScan)\n            .presentationBackground(.clear)\n    }\n    .onChange(of: isScanning) { _, newValue in\n        if newValue { setCover(true) }\n    }\n\nfunc setCover(_ status: Bool) {\n    var transaction = Transaction()\n    transaction.disablesAnimations = true\n    withTransaction(transaction) { showCover = status }\n}",
+        "caption": "The cover appears and disappears instantly; the island-to-square morph happens inside it."
+      }
+    },
+    {
+      "heading": "2. Morph from the island into a square",
+      "paragraphs": [
+        "Inside the cover, a `GeometryReader` reads the safe area. A top inset of 59 pt or more means the phone has a Dynamic Island, so the collapsed shape is 120 × 36 pt, offset 11 pt from the top (plus any extra inset beyond 59 pt). The expanded shape is a square whose side is the screen width minus 30 pt.",
+        "One flag, `isExpanding`, drives both frames. It is changed with `.interpolatingSpring(duration: 0.35, bounce: 0)`: no bounce, so the shape never overshoots the island on the way back. The camera content inside is padded in, blurred by 15 pt and faded out while collapsed, so it only becomes sharp once the square is open."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "let hasIsland = safeArea.top >= 59\nlet side = size.width - 30\n\nConcentricRectangle(corners: .concentric(minimum: .fixed(30)), isUniform: true)\n    .fill(.black)\n    .overlay {\n        CameraContent()\n            .padding(80)\n            .compositingGroup()\n            .blur(radius: isExpanding ? 0 : 15)\n            .opacity(isExpanding ? 1 : 0)\n    }\n    .frame(width: isExpanding ? side : 120,\n           height: isExpanding ? side : 36)\n    .offset(y: hasIsland ? 11 + max(safeArea.top - 59, 0) : topFallback)\n\nfunc toggle(_ open: Bool) {\n    withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0, initialVelocity: 0)) {\n        isExpanding = open\n    }\n}",
+        "caption": "`ConcentricRectangle` (iOS 26+) keeps the square's corners concentric with the screen corners."
+      }
+    },
+    {
+      "heading": "3. Read QR codes with AVFoundation",
+      "paragraphs": [
+        "On a real device the viewfinder is a `UIViewRepresentable` that hosts an `AVCaptureVideoPreviewLayer` with `.resizeAspectFill`. Its coordinator finds the back wide-angle camera, adds an `AVCaptureDeviceInput` and an `AVCaptureMetadataOutput` to the session, sets `metadataObjectTypes = [.qr]` and becomes the metadata delegate.",
+        "The first `AVMetadataMachineReadableCodeObject` with a `stringValue` is stored once (later frames are ignored), a short vibration plays, and the view hands the string to your closure and collapses. Start and stop the `AVCaptureSession` on a background queue, because `startRunning()` blocks.",
+        "Camera permission is checked with `AVCaptureDevice.authorizationStatus(for: .video)` and requested with `requestAccess` if needed. If access is denied, the square shows a short message and a **Go to Settings** button that opens `UIApplication.openSettingsURLString`. Remember to add `NSCameraUsageDescription` to your Info.plist."
+      ]
+    },
+    {
+      "heading": "4. Add the scanning details",
+      "bullets": [
+        "A 2.5 pt white scan line sweeps from top to bottom of the viewfinder using `phaseAnimator([false, true])` with `.easeInOut(duration: 0.85)`, its shadow flipping direction as it moves.",
+        "A 2 pt white rounded border (30 pt corner radius) frames the camera feed inside the black square.",
+        "A full-screen `.ultraThinMaterial` backdrop fades in behind the scanner; tapping it collapses the scanner.",
+        "Setting the binding back to `false` from outside also collapses the scanner, so your own code can cancel a scan.",
+        "The status bar is hidden while the cover is up so it never peeks out around the island."
+      ]
+    },
+    {
+      "heading": "5. Testing in the Simulator",
+      "paragraphs": [
+        "The Simulator has no camera, so the project swaps in a **simulated camera feed** there: a paper bill with a QR code (generated with `CIFilter.qrCodeGenerator()`) on a wooden table, with a slight perspective tilt, sway, autofocus blur, grain and vignette. After about two seconds yellow brackets lock onto the code and the bill's payload is passed through the same `onScan` path a real scan uses. On a device this view is never shown and the real camera is used."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Does it actually scan QR codes, or is the camera fake?",
+      "a": "On a real iPhone it uses the back camera through AVFoundation and decodes real QR codes with `AVCaptureMetadataOutput`. Only in the Simulator, which has no camera, is the feed replaced by a simulated bill so you can see and record the animation. The project's focus is the scanner UI and its island animation; the detection is the standard AVFoundation QR path."
+    },
+    {
+      "q": "Which iOS version does it need?",
+      "a": "The Zelcodes project targets iOS 27 and uses `ConcentricRectangle` (iOS 26+) for the viewfinder's corners. You also need an `NSCameraUsageDescription` entry, and the scanner must run on a physical device to use the camera."
+    },
+    {
+      "q": "What happens on iPhones without a Dynamic Island?",
+      "a": "When the top safe-area inset is below 59 pt the shape starts just above the screen instead of on the island, springs down into the same square viewfinder, and slides back up when it closes."
+    },
+    {
+      "q": "Can it scan barcodes as well as QR codes?",
+      "a": "The project sets `metadataObjectTypes = [.qr]`. `AVCaptureMetadataOutput` supports other types such as EAN-13 or Code 128, so you can add them to that array, but the demo is built and tested for QR codes."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes, the complete Zelcodes project includes a Flutter port of the scanner animation (the island-to-square morph, scan line and reticle). In the Flutter port the camera and QR decoding are simulated; a real app would add a camera/QR package."
+    }
+  ]
+}

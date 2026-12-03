@@ -5,6 +5,7 @@ import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { Analytics } from "@/components/Analytics";
 import { CheckoutTracking } from "@/components/CheckoutTracking";
+import { JsonLd } from "@/components/JsonLd";
 import "./globals.css";
 
 const inter = Inter({
@@ -19,7 +20,7 @@ const mono = JetBrains_Mono({
   display: "swap",
 });
 
-import { SITE_URL } from "@/lib/links";
+import { SITE_URL, SAME_AS } from "@/lib/links";
 import { MAKER } from "@/lib/founder";
 
 const siteUrl = SITE_URL;
@@ -88,6 +89,30 @@ export default function RootLayout({
       <body
         className={`${inter.variable} ${mono.variable} flex min-h-screen flex-col antialiased`}
       >
+        <JsonLd
+          data={{
+            "@context": "https://schema.org",
+            "@graph": [
+              {
+                "@type": "Organization",
+                "@id": `${siteUrl}/#org`,
+                name: "Zelcodes",
+                url: `${siteUrl}/`,
+                logo: `${siteUrl}/icon.png`,
+                description:
+                  "Zelcodes makes polished iOS UI animations as complete SwiftUI projects with 1:1 Flutter ports.",
+                sameAs: SAME_AS,
+              },
+              {
+                "@type": "WebSite",
+                "@id": `${siteUrl}/#site`,
+                name: "Zelcodes",
+                url: `${siteUrl}/`,
+                publisher: { "@id": `${siteUrl}/#org` },
+              },
+            ],
+          }}
+        />
         <ThemeProvider>
           <Navbar />
           <main id="main" className="relative flex-1">

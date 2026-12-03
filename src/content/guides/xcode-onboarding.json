@@ -1,0 +1,95 @@
+{
+  "slug": "xcode-onboarding",
+  "title": "How to build an Xcode-style launch animation in SwiftUI (macOS 27)",
+  "metaDescription": "Build a self-assembling macOS launch animation in SwiftUI: dots, circles, grid lines and a logo reveal, sequenced with async delays and AnyLayout.",
+  "question": "How do I build an animated welcome screen for a macOS app in SwiftUI where shapes assemble into the app logo?",
+  "answer": "Keep every stage of the animation as a flag in one `Properties` struct and run them in order from a `Task` in `onAppear`, with a helper that sleeps for a short delay and then calls `withAnimation`. Draw the scene as stacked layers (a tint circle, dots, `trim`-animated circle strokes, growing grid and diagonal lines) and finish by switching an `AnyLayout` from `ZStackLayout` to `VStackLayout`, so the 370 x 450 card shrinks into a 200 x 200 logo and the welcome content slides up beneath it. Present it in a `.windowStyle(.plain)` window moved with `WindowDragGesture()`.",
+  "keywords": [
+    "SwiftUI macOS launch animation",
+    "SwiftUI onboarding animation macOS",
+    "Xcode welcome screen animation SwiftUI",
+    "SwiftUI sequenced animations async",
+    "SwiftUI trim stroke animation",
+    "SwiftUI AnyLayout animation"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 7,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "The window opens as a small card. A coloured circle floods it, four dots pop in, spread out, shrink and fly to the edges, thin circles draw themselves, grid lines and two diagonals grow across, and then everything **collapses into a rounded logo** while a welcome message and button slide up underneath. The whole build-up takes a little over two seconds.",
+        "It's nine animation steps, each changing one property with its own timing curve. Sequencing them with `async` delays keeps the timeline readable and easy to tweak."
+      ]
+    },
+    {
+      "heading": "1. Sequence the steps with async delays",
+      "paragraphs": [
+        "All stage flags live in one struct held in `@State`. A tiny helper sleeps, then applies one change inside `withAnimation`. Because each call is awaited, the delays are relative to the previous step, and changing one timing doesn't shift the others by hand."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "func step(_ delay: Double, _ animation: Animation,\n          _ change: @escaping () -> Void) async {\n    try? await Task.sleep(for: .seconds(delay))\n    withAnimation(animation) { change() }\n}\n\n.onAppear {\n    Task {\n        await step(0.12, .easeInOut(duration: 0.5)) { p.animateMainCircle = true }\n        await step(0.15, .bouncy(duration: 0.35, extraBounce: 0.2)) { p.circleScale = 1 }\n        await step(0.3, .bouncy(duration: 0.5)) { p.circleOffset = 50 }\n        await step(0.1, .bouncy(duration: 0.4)) { p.circleSize = 5 }\n        await step(0.25, .linear(duration: 0.4)) { p.positionCircles = true }\n        await step(0.35, .linear(duration: 1)) { p.animateStrokes = true }\n        await step(0.3, .linear(duration: 0.6)) { p.animateGridLines = true }\n        await step(0.15, .linear(duration: 0.5)) { p.animateDiagonalLines = true }\n        await step(0.5, .bouncy(duration: 0.5, extraBounce: 0)) { p.convertToLogo = true }\n    }\n}",
+        "caption": "Springs for the playful moves (dots, logo), linear timing for lines that draw themselves."
+      }
+    },
+    {
+      "heading": "2. Choreograph the dots",
+      "paragraphs": [
+        "The background is a tint-gradient circle that scales from 0 to 2 to fill the card. On top, four 50 pt dots are placed with `rotationEffect` at quarter turns and pushed out with `offset(x:)`. They scale in, move out 50 pt, then shrink to 5 pt.",
+        "When `positionCircles` turns on, each dot flies outward (160 pt for odd dots, 100 pt for even ones) and rotates an extra 20°. Two scoped animations add detail to that single change: `.animation(.easeInOut(duration: 0.2).delay(0.2)) { $0.rotationEffect(...) }` adds a further 12° twist a beat later, and `.animation(.easeInOut(duration: 0.05).delay(0.35)) { $0.scaleEffect(...) }` makes the dots vanish right as they arrive. Scoped `animation(_:body:)` lets one state change drive several timings."
+      ]
+    },
+    {
+      "heading": "3. Draw circles and lines",
+      "bullets": [
+        "**Circle strokes:** a 70 pt inner circle and four larger circles (200 pt and 320 pt, alternating) use `.trim(from: 0, to: animateStrokes ? 1 : 0)` with a 1 pt stroke, so they draw themselves over one second. They're rotated by 32° extra so each trim starts where a dot just disappeared, and two are at 30% opacity for depth.",
+        "**Grid:** five vertical and five horizontal 1 pt lines whose length animates from 0 to full. Lines 2 and 4 are flipped with `scaleEffect(y: -1)` (or `x: -1`), so neighbouring lines grow from opposite edges.",
+        "**Diagonals:** two 1 pt lines rotated to plus and minus 39°, extended with negative padding so they reach the corners.",
+        "All decorative layers use `.compositingGroup()` and fade out when the logo appears."
+      ]
+    },
+    {
+      "heading": "4. Collapse into the logo with AnyLayout",
+      "paragraphs": [
+        "The final step swaps the container's layout. Before, it's a bottom-aligned `ZStackLayout`, so the welcome content sits hidden behind the art. After, it's a `VStackLayout`, so the art shrinks from 370 x 450 to 200 x 200 (corner radius 30 to 50) and the content takes its place below. Because it's an `AnyLayout`, SwiftUI animates the change instead of rebuilding the views.",
+        "At the same time the logo un-blurs from a 50 pt radius and fades in, the inner stroke circle scales up 2.5x as the strokes fade, and the content slides up using `visualEffect` to offset by its own height."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "let layout = p.convertToLogo\n    ? AnyLayout(VStackLayout(spacing: 0))\n    : AnyLayout(ZStackLayout(alignment: .bottom))\n\nlayout {\n    ArtworkLayers()\n        .frame(width: p.convertToLogo ? 200 : 370,\n               height: p.convertToLogo ? 200 : 450)\n        .clipShape(.rect(cornerRadius: p.convertToLogo ? 50 : 30))\n\n    WelcomeContent()\n        .visualEffect { content, proxy in\n            content.offset(y: p.convertToLogo ? 0 : proxy.size.height)\n        }\n        .opacity(p.convertToLogo ? 1 : 0)\n}\n.frame(width: 370, height: 450)"
+      }
+    },
+    {
+      "heading": "5. Present it as a borderless macOS window",
+      "bullets": [
+        "Use `WindowGroup` with `.windowStyle(.plain)` so there's no title bar, and `.restorationBehavior(.disabled)` so it doesn't reopen in a stale state.",
+        "Give the view `.background(.windowBackground)` and clip it to a 30 pt rounded rectangle.",
+        "Add `.gesture(WindowDragGesture())` so the user can move the window by dragging anywhere on it.",
+        "Show a close button in the top-left corner once the logo has formed; in the demo it quits the app with `NSApplication.shared.terminate(nil)`."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Is this an iOS or a macOS project?",
+      "a": "macOS. The project targets macOS 27 and uses macOS window APIs (`.windowStyle(.plain)`, `WindowDragGesture`, `NSApplication`). The animation view itself is plain SwiftUI shapes and layouts, so it can be adapted to iOS by replacing the window and close-button parts."
+    },
+    {
+      "q": "Why use async delays instead of animation delays?",
+      "a": "Each step is a separate state change with its own curve. Awaiting a short `Task.sleep` before each `withAnimation` keeps the timeline in one readable list, and changing one delay automatically moves everything after it."
+    },
+    {
+      "q": "How do I use my own logo and colours?",
+      "a": "The view takes a `foregroundColor` for the lines and dots, a `tint` for the background circle, and view builders for the logo and the welcome content. Both builders receive an `isAnimating` flag, so your logo can react to the reveal (the demo scales its symbol from 1 to 0.5)."
+    },
+    {
+      "q": "Does the animation play every time the view appears?",
+      "a": "It plays once per view instance; a guard in `onAppear` skips it if it has already started. To replay it, give the view a new `.id`."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same launch animation."
+    }
+  ]
+}

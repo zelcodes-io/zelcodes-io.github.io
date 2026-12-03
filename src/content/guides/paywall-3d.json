@@ -1,0 +1,88 @@
+{
+  "slug": "paywall-3d",
+  "title": "How to build a 3D orbiting paywall animation in SwiftUI (iOS 27)",
+  "metaDescription": "Build a paywall hero in SwiftUI where feature icons orbit a tilted dashed ring: trim draws the ring, icons pop in one by one, then everything spins in 3D.",
+  "question": "How do I make a paywall in SwiftUI with icons orbiting a 3D ring?",
+  "answer": "Draw a dashed `Circle` and tilt it with `rotation3DEffect` (62° on the x-axis, then -20° on z), then place each SF Symbol on the same ellipse yourself with `x = cos(angle) * r` and `y = sin(angle) * r * cos(62°)`. Animate a `trim` value from 0 to 1 to draw the ring in and pop each icon in as the stroke reaches its slot, then animate a `rotation` angle from 0 to 360 forever so ring and icons orbit together. Put both values in one animatable modifier so the icon positions are recomputed on every frame.",
+  "keywords": [
+    "SwiftUI paywall animation",
+    "SwiftUI 3D rotation effect",
+    "SwiftUI orbit animation",
+    "rotation3DEffect circle SwiftUI",
+    "SwiftUI paywall design",
+    "animated paywall iOS SwiftUI"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 6,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "The hero at the top of the paywall is a dashed ring seen at an angle, with your app's feature icons riding on it. On appear, the ring **draws itself in** over 1.5 seconds and each icon scales up as the stroke reaches it. Half a second later the whole thing starts a slow 15-second orbit that repeats forever.",
+        "The ring is tilted with `rotation3DEffect`, but the icons are not: they are positioned with a little trigonometry so they sit exactly on the tilted ring while staying upright and readable."
+      ]
+    },
+    {
+      "heading": "1. Tilt a dashed ring",
+      "paragraphs": [
+        "Stroke a `Circle` with a dash pattern sized so the ring splits into one dash and one gap per icon: `dashLength = π × diameter / (iconCount × 2)`, with a `dashPhase` of minus half a dash so the pattern sits symmetrically around the icon slots. Then rotate it by the orbit angle, tilt it 62° around the x-axis and turn it -20° around z.",
+        "Use `perspective: 0` on both 3D rotations. With no perspective the tilt is a pure flattening of the circle into an ellipse, which is what makes the icon maths in the next step land exactly on the ring."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "let diameter = min(size.width, size.height)\nlet dash = (.pi * diameter) / CGFloat(symbols.count * 2)\n\nCircle()\n    .trim(from: 0, to: trim)\n    .stroke(tint, style: StrokeStyle(lineWidth: 3, dash: [dash], dashPhase: -dash / 2))\n    .rotationEffect(.degrees(rotation))\n    .rotation3DEffect(.degrees(62), axis: (x: 1, y: 0, z: 0), perspective: 0)\n    .rotation3DEffect(.degrees(-20), axis: (x: 0, y: 0, z: 1), perspective: 0)",
+        "caption": "Trim draws the ring in; rotation spins it inside the tilted plane."
+      }
+    },
+    {
+      "heading": "2. Place the icons on the ellipse",
+      "paragraphs": [
+        "Spread the icons evenly around the circle, add the current `rotation` to each one's angle, and compute its offset. Tilting a circle 62° around x squashes its height by `cos(62°)`, so multiply the y offset by that. Rotate the whole group by -20° to match the ring's z turn, and counter-rotate each icon by +20° so it stays upright.",
+        "Each icon also spins gently around its own y-axis (`rotation + index * 10` degrees), which gives the orbit a sense of depth without any real 3D geometry."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "ForEach(symbols.indices, id: \\.self) { index in\n    let radius = diameter / 2\n    let angle = (CGFloat(index) / CGFloat(symbols.count)) * 360 + rotation\n    let radians = angle * .pi / 180\n    let x = cos(radians) * radius\n    let y = sin(radians) * radius * cos(62 * .pi / 180)\n\n    // Pop in as the trimmed stroke reaches this icon's slot.\n    let start = CGFloat(index) / CGFloat(symbols.count)\n    let end = CGFloat(index + 1) / CGFloat(symbols.count)\n    let pop = max(min((trim - start) / (end - start), 1), 0)\n\n    Image(systemName: symbols[index])\n        .scaleEffect(pop)\n        .rotation3DEffect(.degrees(rotation + CGFloat(index * 10)), axis: (0, 1, 0), perspective: 0)\n        .rotationEffect(.degrees(20))\n        .offset(x: x, y: y)\n}\n.rotationEffect(.degrees(-20))",
+        "caption": "Two soft drop shadows on each icon (in the full project) lift them off the background."
+      }
+    },
+    {
+      "heading": "3. Animate trim and rotation together",
+      "paragraphs": [
+        "Put `trim` and `rotation` in one `ViewModifier` marked with `@Animatable` (and the symbols, font and tint marked `@AnimatableIgnored`). That makes SwiftUI interpolate both numbers and rebuild the icon positions every frame. If you only animated a plain `rotationEffect`, the icons would rotate as a flat image instead of travelling around the ellipse.",
+        "Start the sequence from `.task`: wait 0.1 s, animate `trim` to 1 with `.easeInOut(duration: 1.5)`, wait 0.5 s, then animate `rotation` to 360 with `.linear(duration: 15).repeatForever(autoreverses: false)`. A guard flag stops it restarting if the view reappears."
+      ]
+    },
+    {
+      "heading": "4. Present it as a fixed-height sheet",
+      "bullets": [
+        "Show the paywall in a `.sheet` with `.presentationDetents([.height(540 - safeArea.bottom)])`, because sheets on iOS 26 and later float above the bottom safe area.",
+        "Add `.presentationBackground(.background)` so the sheet is solid; the default sheet background on iOS 26 and later is translucent glass, which makes the ring harder to read.",
+        "Give the hero a 300 pt tall frame, then the title, a short description, the trial terms and a full-width capsule call-to-action.",
+        "Use `.primary` as the tint so the ring and icons work in both light and dark mode."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Why compute the icon positions by hand instead of tilting them with the ring?",
+      "a": "If the icons were inside the tilted view they would be squashed and skewed along with it. Positioning them on the ellipse with `cos` and `sin` keeps them sharp and upright while still following the ring exactly."
+    },
+    {
+      "q": "Which iOS version does this need?",
+      "a": "The Zelcodes project targets iOS 27. The modifier uses SwiftUI's `@Animatable` macro, and the sheet sizing and solid background account for the floating, glass sheets introduced in iOS 26. On older SDKs you can implement `animatableData` by hand with an `AnimatablePair` of the two values."
+    },
+    {
+      "q": "How many icons can I use?",
+      "a": "Any number. The dash length, icon spacing and pop-in timing are all derived from `symbols.count`, so the ring always splits into one dash and one gap per icon."
+    },
+    {
+      "q": "Can I change the tilt angle?",
+      "a": "Yes, but change it in both places: the x-axis `rotation3DEffect` on the ring and the `cos(62°)` factor on the icons' y offset. They must match for the icons to sit on the ring."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same 3D paywall effect."
+    }
+  ]
+}

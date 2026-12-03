@@ -1,0 +1,87 @@
+{
+  "slug": "telegram-header",
+  "title": "How to build a Telegram-style stretchy profile header in SwiftUI (iOS 27)",
+  "metaDescription": "Build a stretchy SwiftUI profile header: pull down and the round avatar grows into a full-width cover, scroll up and the title docks into a glass bar.",
+  "question": "How do I make a profile header in SwiftUI where pulling down turns the round avatar into a full-width cover image?",
+  "answer": "Put the header in the scroll content with `.safeAreaInset(edge: .top)` and toggle a `isLargeHeader` flag from `onScrollGeometryChange` when the user over-scrolls past -10 pt, but only while `onScrollPhaseChange` reports `.interacting`. Draw the avatar in a `GeometryReader` background that is 100 x 100 pt with a 50 pt corner radius when small, and stretches to the full header plus its global `minY` with no corner radius when large. Pin the title with `visualEffect` and give it a gradient-masked `glassEffect` background as it docks.",
+  "keywords": [
+    "SwiftUI stretchy header",
+    "SwiftUI profile header animation",
+    "Telegram style header SwiftUI",
+    "SwiftUI sticky header scroll",
+    "SwiftUI pull to expand header",
+    "onScrollGeometryChange header"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 7,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "The header has a round avatar, a title with a subtitle, and a row of action buttons. It has **two states**. Pull down past the top and the avatar morphs into a full-bleed cover that reaches the top of the screen, while the text and buttons turn white over it. Scroll up instead and the title shrinks and sticks to the top inside a blurred glass bar.",
+        "Both behaviours come from reading the scroll geometry. The large state is a simple Bool switched with a snappy animation; the sticky title is computed continuously from the title's position in the scroll view."
+      ]
+    },
+    {
+      "heading": "1. Switch to the large header only on a real pull",
+      "paragraphs": [
+        "Track the offset as `contentOffset.y + contentInsets.top`, so 0 is the resting position and negative values are an over-scroll. Also store the current `ScrollPhase`. Only change the state while the phase is `.interacting`: that way the rubber-band bounce after a fling never opens the cover by accident.",
+        "The condition has a little hysteresis: it opens below -10 pt, and once open it stays open as long as the offset is still below 0."
+      ],
+      "code": {
+        "language": "swift",
+        "code": ".onScrollGeometryChange(for: CGFloat.self) {\n    $0.contentOffset.y + $0.contentInsets.top\n} action: { _, offset in\n    guard scrollPhase == .interacting else { return }\n    withAnimation(.snappy(duration: 0.2, extraBounce: 0)) {\n        isLargeHeader = offset < -10 || (isLargeHeader && offset < 0)\n    }\n}\n.onScrollPhaseChange { _, newPhase in\n    scrollPhase = newPhase\n}"
+      }
+    },
+    {
+      "heading": "2. Morph the avatar into a cover",
+      "paragraphs": [
+        "The header's layout never depends on the avatar's drawn size. A clear placeholder reserves the space (100 pt wide, 100 pt tall when small and 300 pt when large), and the real avatar is drawn in a `.background(alignment: .top)`. In the small state that background is framed to 100 x 100; in the large state the frame is released so it fills the whole header.",
+        "To reach the top of the screen while the user is pulling, read the header's global `minY`, add it to the height and offset the view up by the same amount. Animating the corner radius from 50 to 0 completes the circle-to-rectangle morph."
+      ],
+      "code": {
+        "language": "swift",
+        "code": ".background(alignment: .top) {\n    GeometryReader { proxy in\n        let size = proxy.size\n        let minY = proxy.frame(in: .global).minY\n        let stretch = isLargeHeader ? minY : 0\n\n        LogoView()\n            .frame(width: size.width, height: size.height + stretch)\n            .clipShape(.rect(cornerRadius: isLargeHeader ? 0 : 50))\n            .offset(y: -stretch)\n    }\n    .frame(width: isLargeHeader ? nil : 100,\n           height: isLargeHeader ? nil : 100)\n}",
+        "caption": "The background fills the whole header when large, so the cover sits behind the title and buttons."
+      }
+    },
+    {
+      "heading": "3. Dock the title with visualEffect",
+      "paragraphs": [
+        "The title block uses `.visualEffect` to read its own `minY` in `.scrollView(axis: .vertical)`. A progress value of `min(max(minY / 50, 0), 1)` drives `scaleEffect(0.7 + 0.3 * progress)`, and when `minY` goes negative the block is offset by `-minY`, so it stops at the top edge and stays there while the rest of the content scrolls under it.",
+        "Its background is a rectangle with `glassEffect(.clear.tint(...), in: .rect)` tinted white or black at 80% depending on the colour scheme, masked with a top-to-bottom gradient for a soft, progressive-blur look. Its opacity is `1 - progress`, so the bar appears exactly as the title starts to dock, and it is padded up by the scroll view's top inset to cover the status bar area."
+      ]
+    },
+    {
+      "heading": "4. Adjust the colours for the cover",
+      "bullets": [
+        "Title and subtitle switch from `.primary` to white when the header is large; the title also moves from centred to leading alignment.",
+        "Action buttons swap a solid `.background` fill for `.ultraThinMaterial` at 80% opacity, forced to the dark colour scheme so they read well over the cover.",
+        "The logo inside the cover grows from 90 to 260 pt and moves up 70 pt to stay clear of the text.",
+        "When pushing this screen in a `NavigationStack`, hide the system bar background with `.toolbarBackgroundVisibility(.hidden, for: .navigationBar)` and `.scrollEdgeEffectHidden(true, for: .top)`, then ignore the top safe area and add the measured inset back with `safeAreaPadding`."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Why check the scroll phase before opening the cover?",
+      "a": "After a fast fling to the top, the scroll view bounces past 0 on its own. Only reacting while the phase is `.interacting` means the cover opens when the user deliberately pulls, not on a bounce."
+    },
+    {
+      "q": "Why draw the avatar in a background instead of resizing it directly?",
+      "a": "The placeholder controls the layout and the background only draws. That keeps the title and buttons from jumping while the avatar stretches with the pull, and lets the cover extend above the header with an offset."
+    },
+    {
+      "q": "Which iOS version does this need?",
+      "a": "The Zelcodes project targets iOS 27. The docked bar uses `glassEffect` and the push uses `scrollEdgeEffectHidden`, both iOS 26 APIs; the scroll tracking uses `onScrollGeometryChange` and `onScrollPhaseChange` from iOS 18. On older versions you could swap the glass for a material."
+    },
+    {
+      "q": "Does it work in dark mode?",
+      "a": "Yes. The glass tint reads the colour scheme and uses black instead of white in dark mode, and the action buttons use system background colours."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same stretchy profile header."
+    }
+  ]
+}

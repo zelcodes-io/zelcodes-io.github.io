@@ -1,0 +1,86 @@
+{
+  "slug": "sheet-interaction",
+  "title": "How to build a Shorts-style video that shrinks above a sheet in SwiftUI (iOS 27)",
+  "metaDescription": "Track a SwiftUI sheet's live position with a CADisplayLink and resize a full-screen video so it always fits above the comments sheet as it is dragged.",
+  "question": "How do I make a video shrink to stay visible above a sheet as it is dragged up in SwiftUI?",
+  "answer": "Present a normal `.sheet` with `.medium` and `.large` detents, and put a tiny `UIViewRepresentable` in its background that runs a `CADisplayLink` and reads the sheet container's `layer.presentation()` frame every frame. That gives you the sheet's real on-screen top edge, even mid-drag and mid-animation. Feed it back to the main view and pad the bottom of an aspect-ratio-fit video by `windowHeight - sheetTop`, so the video scales down to fit the space above the sheet.",
+  "keywords": [
+    "SwiftUI sheet position tracking",
+    "SwiftUI video above sheet",
+    "SwiftUI sheet drag offset",
+    "presentationDetents live height SwiftUI",
+    "YouTube Shorts comments sheet SwiftUI",
+    "CADisplayLink presentation layer SwiftUI"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 6,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "A full-screen vertical video fills the phone. Tap the comments button and a comments sheet slides up, but instead of covering the video, **the video shrinks and moves up so it is always fully visible above the sheet**. Drag the sheet between half and full height and the video follows it frame by frame, including during the sheet's own spring animation.",
+        "SwiftUI does not tell you where a sheet is while it moves; detents only report which one is selected. The whole effect comes down to reading the sheet's live position from UIKit and using it as a bottom padding."
+      ]
+    },
+    {
+      "heading": "1. Read the sheet's live top edge",
+      "paragraphs": [
+        "Put a clear `UIViewRepresentable` in the sheet content's `.background`. On the next run-loop pass (`DispatchQueue.main.async`), its `superview?.superview` is the container that UIKit actually moves when the sheet is dragged or animated.",
+        "Start a `CADisplayLink` that, on every frame, takes that view's `layer.presentation()` and converts its frame to window coordinates. The **presentation layer** holds the values currently on screen, including in-flight animations, which the model layer does not. Report the resulting `minY` through a closure."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "final class Coordinator {\n    weak var observingView: UIView?\n    var displayLink: CADisplayLink?\n    var onMinY: (CGFloat) -> Void = { _ in }\n\n    func startObserving(_ view: UIView) {\n        observingView = view\n        displayLink = CADisplayLink(target: WeakProxy(target: self),\n                                    selector: #selector(WeakProxy.tick))\n        displayLink?.add(to: .current, forMode: .common)\n    }\n\n    func tick() {\n        guard let layer = observingView?.layer.presentation() else { return }\n        onMinY(layer.convert(layer.frame, to: nil).origin.y)\n    }\n\n    deinit { displayLink?.invalidate() }\n}",
+        "caption": "`CADisplayLink` retains its target, so a small weak proxy forwards the tick and lets the coordinator deallocate."
+      }
+    },
+    {
+      "heading": "2. Wrap it in a reusable container",
+      "paragraphs": [
+        "A `SheetWithInfo` view takes an `isPresented` binding, a content builder and a sheet builder, and passes both a `SheetInfo` value: the sheet's `originY` (or `nil` when no sheet is shown), the window size and the window's safe-area insets. The window values are read once from the key window in `onAppear`, and `originY` is reset to `nil` in the sheet's `onDismiss`.",
+        "Inside, it is a plain SwiftUI `.sheet(isPresented:onDismiss:content:)`. The comments view sets `.presentationDetents([.medium, .large], selection: $detent)`, so you keep the system's drag handling, detent snapping and swipe-to-dismiss."
+      ]
+    },
+    {
+      "heading": "3. Fit the video into the space above the sheet",
+      "paragraphs": [
+        "Give the video a screen-shaped `aspectRatio(windowWidth / windowHeight, contentMode: .fit)`. While the sheet is visible, add a bottom padding equal to the area the sheet covers, `windowHeight - sheetTop`. Because the content is aspect-fit, reducing the available height scales the whole video down rather than cropping it.",
+        "The video is laid out once at full window size and then shrunk with `scaleEffect(scale, anchor: .topLeading)`, the same way a real video frame scales. That keeps text and controls inside it from re-wrapping as the size changes."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "let sheetTop = info.originY ?? 0\nlet isVisible = info.originY != nil\nlet bottomPadding = max(info.windowSize.height - sheetTop, 0)\n\nlet firstDetentHeight = info.windowSize.height * 0.5\nlet topInset = info.safeArea.top + (info.safeArea.bottom == 0 ? 10 : 0)\nlet topOffset = min(bottomPadding / firstDetentHeight, 1) * topInset\n\nVideoView()\n    .aspectRatio(info.windowSize.width / info.windowSize.height, contentMode: .fit)\n    .clipped()\n    .padding(.bottom, isVisible ? bottomPadding + topOffset : 0)\n    .offset(y: isVisible ? topOffset : 0)",
+        "caption": "No `withAnimation` needed: the display link updates the padding on every frame of the sheet's own motion."
+      }
+    },
+    {
+      "heading": "4. Ease the top safe area in",
+      "paragraphs": [
+        "Full screen, the video runs under the status bar. Once it shrinks it should sit below the status bar and Dynamic Island. Instead of jumping, the code scales the top inset by how far the sheet has risen relative to the half-height detent: `min(bottomPadding / (windowHeight * 0.5), 1)`. By the time the sheet reaches the medium detent the video is fully clear of the top safe area. On devices with no bottom safe area (home button phones) an extra 10 pt is added.",
+        "The overlay buttons (like, dislike, comments, share) fade out with a 0.2 second ease while the sheet is shown, since there is no room for them over the smaller video."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Why not use GeometryReader inside the sheet?",
+      "a": "A `GeometryReader` inside the sheet reports layout values, which don't change while UIKit animates or drags the sheet container. Reading the presentation layer on each display refresh gives the position actually on screen at that moment."
+    },
+    {
+      "q": "Does it work with custom detents?",
+      "a": "Yes. The effect never looks at which detent is selected; it only reads the sheet's top edge. The one place the medium detent appears is the top safe-area easing, which uses half the window height as its reference."
+    },
+    {
+      "q": "Does the display link keep running after the sheet closes?",
+      "a": "No. The display link is invalidated in the coordinator's `deinit`, and a weak proxy target makes sure the coordinator can be released when the sheet's view goes away."
+    },
+    {
+      "q": "Which iOS version does this need?",
+      "a": "The Zelcodes project targets iOS 27. The core pieces, `presentationDetents(_:selection:)`, `onGeometryChange`, `CADisplayLink` and `UIViewRepresentable`, are all available on earlier iOS versions too. It relies on the sheet's view hierarchy (two superviews up), so test it on each iOS release you support."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same sheet interaction."
+    }
+  ]
+}

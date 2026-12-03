@@ -1,0 +1,83 @@
+{
+  "slug": "collapse-expand-tab-bar",
+  "title": "How to build a collapsing and expanding Liquid Glass tab bar in SwiftUI (iOS 27)",
+  "metaDescription": "Build a dual-section Liquid Glass tab bar in SwiftUI where one tab group folds into a capsule as the other expands, using glassEffect and GlassEffectContainer.",
+  "question": "How do I make a Liquid Glass tab bar with two tab groups where one collapses into a capsule when the other expands in SwiftUI?",
+  "answer": "Put two capsules side by side in a `GlassEffectContainer`, each a `ZStack` of an expanded row of tabs and a single collapsed icon, with `.glassEffect(.regular.interactive(), in: Capsule())`. Animate each side's width between its expanded width and a 74 pt capsule with one shared `.spring(response: 0.5, dampingFraction: 0.78)`, and crossfade the two layers quickly so the glass appears to morph. Tapping the collapsed capsule switches which side is expanded.",
+  "keywords": [
+    "SwiftUI Liquid Glass tab bar",
+    "glassEffect tab bar SwiftUI",
+    "GlassEffectContainer SwiftUI",
+    "SwiftUI custom tab bar collapse expand",
+    "SwiftUI morphing tab bar iOS 26",
+    "Liquid Glass capsule animation SwiftUI"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 6,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "The app has two sections, Music on the left and Podcasts on the right. Exactly one is expanded into a row of tabs; the other is folded into a single glass capsule showing its icon. Tap the folded capsule and the two trade places: one grows while the other shrinks, and the glass flows between the shapes.",
+        "Each side is one view whose **width** animates. Its expanded tabs and its collapsed icon are both always present and simply crossfade, so the glass shape does all the visible motion."
+      ]
+    },
+    {
+      "heading": "1. Build one side that morphs between two widths",
+      "paragraphs": [
+        "Each tab cell is 60 pt wide, the group has 6 pt of padding on each side, the bar is 62 pt tall, and a collapsed side is 74 pt wide. Stack the expanded tab row and the collapsed button in a `ZStack`, fade them with a short `.easeInOut(duration: 0.16)`, and switch `allowsHitTesting` so only the visible layer responds. The frame width drives the morph."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "func side(isExpanded: Bool, items: [BarItem], onExpand: @escaping () -> Void) -> some View {\n    let expandedWidth = CGFloat(items.count) * 60 + 6 * 2\n    return ZStack {\n        ExpandedTabGroup(items: items)\n            .opacity(isExpanded ? 1 : 0)\n            .animation(.easeInOut(duration: 0.16), value: isExpanded)\n            .allowsHitTesting(isExpanded)\n\n        CollapsedButton(action: onExpand)\n            .opacity(isExpanded ? 0 : 1)\n            .animation(.easeInOut(duration: 0.16), value: isExpanded)\n            .allowsHitTesting(!isExpanded)\n    }\n    .frame(width: isExpanded ? expandedWidth : 74, height: 62)\n    .clipShape(Capsule())\n    .glassEffect(.regular.interactive(), in: Capsule())\n    .contentShape(Capsule())\n    .animation(.spring(response: 0.5, dampingFraction: 0.78), value: isExpanded)\n}",
+        "caption": "Content crossfades fast; the glass capsule's width does the morph."
+      }
+    },
+    {
+      "heading": "2. Keep the two sides in one GlassEffectContainer",
+      "paragraphs": [
+        "Wrap both sides in `GlassEffectContainer(spacing: 8)` inside an `HStack(spacing: 20)`. The container renders the glass shapes together so they look like one material. Its spacing is the distance at which shapes start blending, and keeping it **below** the 20 pt gap means the two capsules never merge into one blob; they stay separate pills with a clear boundary.",
+        "Switching sides goes through one function: ignore taps on the side that is already expanded, fire a light `UIImpactFeedbackGenerator` haptic, and set the mode inside `withAnimation(.spring(response: 0.5, dampingFraction: 0.78))`, so both sides move on the same spring."
+      ]
+    },
+    {
+      "heading": "3. Show selection without a highlight pill",
+      "paragraphs": [
+        "Each expanded tab is a plain `Button` with an icon and a 9 pt label. The selected tab switches to the `.fill` variant of its SF Symbol and to the accent colour; inactive tabs use a muted grey. Selection changes animate with `.snappy(duration: 0.3)`.",
+        "Using separate plain buttons gives each tab an isolated hit area, so a tap on the expanded group can never land on the collapsed capsule beside it."
+      ]
+    },
+    {
+      "heading": "4. Swipe between a section's screens",
+      "bullets": [
+        "Each section's screens sit side by side in an `HStack` with a 12 pt gap and are offset by the selected index, so the tab bar and swiping stay in sync.",
+        "A `DragGesture(minimumDistance: 10)` locks to horizontal or vertical on its first change and tracks the finger 1:1.",
+        "On release, the translation plus 30% of the projected velocity must pass 22% of the screen width to change page; the page settles with `.snappy(duration: 0.35, extraBounce: 0.05)`.",
+        "While dragging, each screen's corner radius ramps from 0 to 40 pt over the first 60 pt of travel, so a resting screen stays full-bleed.",
+        "Screens are mounted lazily the first time they are visited, and neighbours are pre-warmed 0.4 s after a page change. Switching sections crossfades the whole pager with `.transition(.opacity)`."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Why does the glass morph instead of jumping?",
+      "a": "The glass is applied to a capsule whose frame width animates on a spring, so the material itself stretches and shrinks. The content inside only crossfades over 0.16 s, so you never see the tabs squeeze."
+    },
+    {
+      "q": "Why don't the two capsules merge into one shape?",
+      "a": "`GlassEffectContainer` blends shapes that are closer than its `spacing`. Setting it to 8 pt while the sides are 20 pt apart keeps them as two distinct capsules."
+    },
+    {
+      "q": "Which iOS version does this need?",
+      "a": "The Zelcodes project targets iOS 27. Liquid Glass (`glassEffect` and `GlassEffectContainer`) needs iOS 26 or later; on older systems you would swap in a material background such as `.ultraThinMaterial`."
+    },
+    {
+      "q": "Can each side have a different number of tabs?",
+      "a": "Yes. Each side's expanded width is computed from its own tab count (`count × 60 + 12`), so the sides don't need to match. The demo has four Music tabs and three Podcasts tabs."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same collapse and expand tab bar."
+    }
+  ]
+}

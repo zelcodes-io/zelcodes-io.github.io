@@ -1,0 +1,94 @@
+{
+  "slug": "ios-calendar-scroll",
+  "title": "How to build an infinite scrolling calendar in SwiftUI (iOS 27)",
+  "metaDescription": "Build an infinite month calendar in SwiftUI: fixed-height months in a LazyVStack, onScrollGeometryChange paging and ScrollPosition offset fixes that never jump.",
+  "question": "How do I make an infinitely scrolling calendar in SwiftUI that loads past and future months?",
+  "answer": "Render each month at a fixed height in a `LazyVStack`, watch the scroll offset with `onScrollGeometryChange`, and when you get within 100 pt of either end, add 10 months on that side. Because every month is the same height, you know exactly how far the content moved: after inserting months at the top (or trimming them to keep about 30 in memory) shift the offset by `10 × monthHeight` with `ScrollPosition.scrollTo(y:)` inside a transaction that preserves scroll velocity, so the calendar never jumps.",
+  "keywords": [
+    "SwiftUI infinite calendar",
+    "SwiftUI infinite scroll both directions",
+    "SwiftUI calendar month view",
+    "onScrollGeometryChange infinite scroll",
+    "SwiftUI ScrollPosition scrollTo offset",
+    "iOS 27 calendar SwiftUI"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 7,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "The calendar looks endless, but it only ever holds a window of months. It starts with 10 (five before the current month, the current month and four after) and **adds 10 more whenever you scroll near either edge**. Once more than 30 are loaded, 10 are dropped from the opposite end, so memory stays flat no matter how far you scroll.",
+        "The hard part of bidirectional infinite scrolling is inserting content above the visible area without the view jumping. Fixed-height months make that a simple sum instead of a measurement problem."
+      ]
+    },
+    {
+      "heading": "1. Model months, weeks and days",
+      "paragraphs": [
+        "Each `Month` has a display name (`\"MMMM yyyy\"`), a date and an array of `Week`s; each week has exactly seven `Day`s. To build the weeks, take the month's `dateInterval`, start from the first day of its first week (`.weekOfMonth`), and step forward one day at a time until the month ends. Days outside the month become placeholders, so every row has seven cells and the grid lines up under the weekday header.",
+        "Using `Calendar.current` throughout means the first weekday and the weekday symbols follow the user's locale."
+      ]
+    },
+    {
+      "heading": "2. Give every month the same height",
+      "paragraphs": [
+        "Each `MonthView` is framed at a constant `monthHeight` of 400 pt: a 50 pt title, then the week rows sharing the rest with `maxHeight: .infinity`. A five-week and a six-week month take the same space, so the content height is always `months.count × 400`.",
+        "Weekday symbols sit in a `.safeAreaInset(edge: .top)` on `.ultraThinMaterial`, so they stay pinned while the months scroll under them. Today is drawn with a filled blue circle behind the number."
+      ]
+    },
+    {
+      "heading": "3. Load more months near either edge",
+      "paragraphs": [
+        "`onScrollGeometryChange` reports the offset, content height and container height on every scroll. If the offset is within 100 pt of the bottom, append 10 future months; if it is within 100 pt of the top, insert 10 past months. A pair of loading flags, reset on the next run loop with `DispatchQueue.main.async`, stops a single scroll from triggering several loads."
+      ],
+      "code": {
+        "language": "swift",
+        "code": ".onScrollGeometryChange(for: ScrollInfo.self) {\n    ScrollInfo(offsetY: $0.contentOffset.y + $0.contentInsets.top,\n               contentHeight: $0.contentSize.height,\n               containerHeight: $0.containerSize.height)\n} action: { _, info in\n    guard months.count >= 10 && !isResetting else { return }\n    let threshold: CGFloat = 100\n\n    if info.offsetY > info.contentHeight - info.containerHeight - threshold,\n       !isLoadingBottom {\n        loadFutureMonths(info: info)\n    }\n    if info.offsetY < threshold, !isLoadingTop {\n        loadPastMonths(info: info)\n    }\n}",
+        "caption": "Both edges are checked on every scroll update."
+      }
+    },
+    {
+      "heading": "4. Correct the offset without a jump",
+      "paragraphs": [
+        "Inserting 10 months at the top pushes everything down by 4,000 pt, so the offset must grow by the same amount. Trimming 10 months from the top after appending future months does the opposite. Trimming from the bottom changes nothing above the viewport, so it needs no correction.",
+        "Apply the new offset with `scrollPosition.scrollTo(y:)` inside a `Transaction` whose `scrollPositionUpdatePreservesVelocity` is `true`. Without it, a fling would stop dead every time months load; with it, the scroll keeps its momentum through the update."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "func adjustOffset(removesTop: Bool, info: ScrollInfo) {\n    let shift = monthHeight * 10\n\n    if removesTop {\n        months.removeFirst(10)\n    } else if months.count > 30 {\n        months.removeLast(10)\n    }\n\n    let newOffset = info.offsetY + (removesTop ? -shift : shift)\n\n    var transaction = Transaction()\n    transaction.scrollPositionUpdatePreservesVelocity = true\n    withTransaction(transaction) {\n        scrollPosition.scrollTo(y: newOffset)\n    }\n}",
+        "caption": "Fixed month heights turn the offset correction into simple arithmetic."
+      }
+    },
+    {
+      "heading": "5. Jump back to today",
+      "bullets": [
+        "A **Today** button rebuilds the initial 10 months and scrolls to the centre with `scrollTo(y:)`. An `isResetting` flag pauses the edge checks for that update so the reset doesn't immediately trigger a load.",
+        "`.defaultScrollAnchor(.center)` plus the initial centre offset opens the calendar on the current month.",
+        "A small helper sets `scrollsToTop = false` on the underlying `UIScrollView`, so tapping the status bar doesn't race to the first loaded month.",
+        "A bottom bar on a gradient-masked material shows how many months are currently loaded, which makes the windowing easy to see."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Why does every month have the same height?",
+      "a": "So the offset correction is exact. When 10 months are added or removed above the viewport you know the content moved by exactly 10 × 400 pt, and you can shift the scroll offset by that amount without measuring any views."
+    },
+    {
+      "q": "Does it keep every month in memory?",
+      "a": "No. It keeps at most around 30 months. When it grows past that, 10 months are removed from the end farthest from where you are scrolling, and `LazyVStack` only builds the months near the screen."
+    },
+    {
+      "q": "Which iOS version does it need?",
+      "a": "The Zelcodes project targets iOS 27. The key APIs, `ScrollPosition`, `onScrollGeometryChange` and `Transaction.scrollPositionUpdatePreservesVelocity`, were introduced in iOS 18."
+    },
+    {
+      "q": "Can users select a day?",
+      "a": "The project highlights today and focuses on the infinite scrolling. Day selection isn't built in, but each `Day` carries its `Date`, so adding a tap handler and a selected state to `DayView` is straightforward."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same infinite scrolling calendar."
+    }
+  ]
+}

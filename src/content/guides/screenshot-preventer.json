@@ -1,0 +1,86 @@
+{
+  "slug": "screenshot-preventer",
+  "title": "How to hide a view from screenshots and screen recordings in SwiftUI (iOS 27)",
+  "metaDescription": "Hide sensitive SwiftUI views from screenshots and screen recordings with a secure UITextField layer used as a mask, plus a placeholder captures show instead.",
+  "question": "How do I prevent screenshots of a specific view in SwiftUI?",
+  "answer": "Create a `UITextField` with `isSecureTextEntry = true`, find the internal sublayer iOS uses to draw secure text, give it an opaque background, and wrap the field in a `UIViewRepresentable`. Use that view as the `.mask` of the content you want to protect: on screen the mask is opaque so the content shows normally, but iOS drops the secure layer from screenshots and screen recordings, so the masked content disappears there. Put a placeholder in a `.background` so captures show a message instead of an empty gap.",
+  "keywords": [
+    "prevent screenshot SwiftUI",
+    "hide view from screenshot iOS",
+    "SwiftUI secure view screen recording",
+    "isSecureTextEntry screenshot trick",
+    "block screen recording SwiftUI",
+    "screenshot protection iOS 27"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 5,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "iOS already hides one thing from screenshots and screen recordings: the text inside a **secure text field** (a password field). The system draws that text in a layer that is left out of any capture. This project borrows that layer and uses it as a mask for any SwiftUI view.",
+        "A mask shows the content wherever the mask is opaque. On the device the secure layer is opaque, so the protected card looks normal. In a screenshot or recording the secure layer is missing, so the mask is empty and the card is cut out completely. Whatever sits behind it, here a \"Hidden from Capture\" placeholder, is what ends up in the image."
+      ]
+    },
+    {
+      "heading": "1. Build the secure mask view",
+      "paragraphs": [
+        "Make a `UIViewRepresentable` that returns a `UITextField` with `isSecureTextEntry = true`, empty text and user interaction turned off. The field's own background is transparent, so on its own it would mask everything away. Look through its sublayers for the one whose delegate is the internal `UITextLayoutCanvasView`, which is the layer the system treats as secure, and give it a solid background colour. The colour itself is never seen; it only makes the mask opaque.",
+        "If that layer can't be found, the project falls back to the last sublayer of the field. There is also a commented-out option to run the setup on the next run-loop pass with `DispatchQueue.main.async`, in case the layer tree isn't ready when the view is created."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "struct ScreenshotPreventerMask: UIViewRepresentable {\n    func makeUIView(context: Context) -> UIView {\n        let field = UITextField()\n        field.isSecureTextEntry = true\n        field.text = \"\"\n        field.isUserInteractionEnabled = false\n\n        let secureLayer = field.layer.sublayers?.first {\n            $0.delegate.debugDescription.contains(\"UITextLayoutCanvasView\")\n        } ?? field.layer.sublayers?.last\n        secureLayer?.backgroundColor = UIColor.white.cgColor\n        return field\n    }\n\n    func updateUIView(_ uiView: UIView, context: Context) {}\n}",
+        "caption": "The opaque secure layer becomes the mask's visible area on screen, and vanishes in captures."
+      }
+    },
+    {
+      "heading": "2. Wrap it in a view modifier",
+      "paragraphs": [
+        "Expose it as `.screenshotPreventingMask(_ isEnabled: Bool)`. When enabled, the mask is the secure view; when disabled it is a plain `Rectangle`, which shows the content in captures as usual. Both branches use `.transition(.identity)` so switching is instant, and the mask ignores the safe area so it covers the whole view."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "extension View {\n    func screenshotPreventingMask(_ isEnabled: Bool) -> some View {\n        mask {\n            Group {\n                if isEnabled {\n                    ScreenshotPreventerMask().transition(.identity)\n                } else {\n                    Rectangle().transition(.identity)\n                }\n            }\n            .ignoresSafeArea()\n        }\n    }\n}",
+        "caption": "Usage: `SecretsCard().screenshotPreventingMask(isOn)`."
+      }
+    },
+    {
+      "heading": "3. Show a placeholder in captures",
+      "paragraphs": [
+        "Because the protected view is cut out rather than blurred, a screenshot would otherwise show whatever is behind it. Add a `.background` after the modifier with the same shape and size, for example an `eye.slash.fill` symbol and a short line of text. On screen it is covered by the real content; in a screenshot or screen recording it is the only thing visible."
+      ]
+    },
+    {
+      "heading": "4. Know the limits",
+      "bullets": [
+        "It relies on an **undocumented internal layer** of `UITextField`. Apple can change that layer in any iOS release, so test it on every new iOS version you support.",
+        "The project's own notes say the iOS Simulator's screen recorder ignores secure layers, so check the effect with real screenshots on a device.",
+        "It hides content from system screenshots and screen recordings. It cannot stop someone photographing the screen with another device.",
+        "It hides content; it does not tell you a screenshot was taken. If you need to react to that, observe `UIApplication.userDidTakeScreenshotNotification` separately."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Is there an official SwiftUI API to block screenshots?",
+      "a": "No. There is no public modifier that hides a specific view from screenshots, which is why this approach reuses the secure text field behaviour that iOS already applies to password input."
+    },
+    {
+      "q": "Can I turn the protection on and off at runtime?",
+      "a": "Yes. Pass a `Bool` to `.screenshotPreventingMask(_:)`. When it is `false` the mask is a plain rectangle and the view appears in captures normally."
+    },
+    {
+      "q": "Does it blur the content in screenshots?",
+      "a": "No. The masked view is removed from the capture entirely, so the screenshot shows whatever is behind it. That is why the project places a placeholder card in the view's `.background`."
+    },
+    {
+      "q": "Which iOS version does this need?",
+      "a": "The Zelcodes project targets iOS 27. The technique itself only needs `UIViewRepresentable`, `UITextField` and SwiftUI's `.mask`, but because it depends on the secure field's internal layers, verify it on each iOS version you ship to."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes, the complete Zelcodes project includes a Flutter port of the UI and its animation. Blocking captures relies on the iOS secure-layer behaviour, so in the Flutter port the protection is simulated; real blocking in Flutter needs a platform plugin."
+    }
+  ]
+}

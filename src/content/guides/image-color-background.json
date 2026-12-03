@@ -1,0 +1,87 @@
+{
+  "slug": "image-color-background",
+  "title": "How to build an image color background gradient in SwiftUI (iOS 27)",
+  "metaDescription": "Make a SwiftUI background gradient from an image's colours: downsize the artwork, average horizontal bands with CIAreaAverage and animate the LinearGradient.",
+  "question": "How do I make a background gradient from the colors of an image in SwiftUI?",
+  "answer": "Downsize the image so its longest side is about 200 pixels, split it into a few horizontal bands and run Core Image's `CIFilter.areaAverage()` on each band to get one average colour per band. Feed those colours, top to bottom, into a `LinearGradient`, and assign them inside `withAnimation(.smooth)` whenever the image changes so the background blends from one artwork's palette to the next.",
+  "keywords": [
+    "SwiftUI image color background",
+    "SwiftUI extract colors from image",
+    "CIAreaAverage SwiftUI",
+    "SwiftUI dynamic background gradient",
+    "music player background color SwiftUI",
+    "average color of image Swift"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 5,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "A music player looks most at home when the background is built from the album art. The project does this with a small reusable view, `ImageGradient(image:count:animation:)`, that sits behind the player and **turns the current artwork into a vertical gradient**.",
+        "Rather than clustering pixels to find \"dominant\" colours, it slices the image into horizontal bands and averages each one. Because the bands follow the image from top to bottom, the gradient keeps the artwork's layout: a sky-blue top and a sandy bottom give a blue-to-sand background."
+      ]
+    },
+    {
+      "heading": "1. Downsize the image first",
+      "paragraphs": [
+        "Averaging touches every pixel, so there is no reason to process a full-resolution photo. Redraw the image with `UIGraphicsImageRenderer` so its longest side is 200, using a renderer format with `scale = 1` so you get 200 real pixels rather than 600 on a 3x screen. The averages come out practically the same and the work is far cheaper."
+      ]
+    },
+    {
+      "heading": "2. Average one colour per band",
+      "paragraphs": [
+        "Wrap the small image in a `CIImage`, divide its height by the number of colours you want (the demo uses 4) and, for each band, run `CIFilter.areaAverage()` with the band as its `extent`. The filter outputs a single pixel; render it into a 4-byte RGBA buffer and build a `Color` from it.",
+        "Core Image's origin is at the bottom-left, so the band for index `i` starts at `height - (i + 1) * tileHeight`. That way index 0 is the top of the picture and the colours come out in top-to-bottom order."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "let extent = ciImage.extent\nlet tileHeight = extent.height / CGFloat(count)\nlet context = CIContext()\n\nfor index in 0..<count {\n    let band = CGRect(x: extent.minX,\n                      y: extent.height - CGFloat(index + 1) * tileHeight,\n                      width: extent.width, height: tileHeight)\n    let filter = CIFilter.areaAverage()\n    filter.inputImage = ciImage\n    filter.extent = band\n    guard let output = filter.outputImage else { continue }\n\n    var px = [UInt8](repeating: 0, count: 4)\n    context.render(output, toBitmap: &px, rowBytes: 4,\n                   bounds: CGRect(x: 0, y: 0, width: 1, height: 1),\n                   format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())\n    colors.append(Color(red: Double(px[0]) / 255, green: Double(px[1]) / 255,\n                        blue: Double(px[2]) / 255, opacity: Double(px[3]) / 255))\n}",
+        "caption": "`CIAreaAverage` reduces each band to one pixel, which is read straight into a SwiftUI `Color`."
+      }
+    },
+    {
+      "heading": "3. Animate the gradient between images",
+      "paragraphs": [
+        "The view fills a `Rectangle` with `LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)` and recomputes the colours in `onAppear` and in `onChange(of: image)`. The first set is applied without animation; after that, new colours are assigned inside `withAnimation(animation)`, and SwiftUI interpolates each gradient stop to its new colour.",
+        "Keep `count` the same for every image so the stops match one to one and blend smoothly."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "Rectangle()\n    .fill(LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom))\n    .onChange(of: image) { _, newImage in\n        guard let newImage else { return }\n        let newColors = extractColors(image: downsize(image: newImage))\n        if let animation, !colors.isEmpty {\n            withAnimation(animation) { colors = newColors }\n        } else {\n            colors = newColors\n        }\n        onFinished(newColors)\n    }",
+        "caption": "An `onFinished` callback hands the colours back so other UI can use them too."
+      }
+    },
+    {
+      "heading": "4. Put it behind the player",
+      "bullets": [
+        "Place `ImageGradient(image: items[index].image, count: 4, animation: .smooth)` at the bottom of a `ZStack` with `.ignoresSafeArea()`, and the player UI on top.",
+        "The demo draws all text and controls in white over the gradient.",
+        "Animate the artwork, title and duration with the same `.smooth` animation, and use `.contentTransition(.numericText())` on the labels so the whole screen changes together.",
+        "Raise `count` for more detail in the gradient, or lower it to 2 for a simple two-tone wash."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Does this find the dominant colour of the image?",
+      "a": "Not in the clustering sense. It averages each horizontal band of the image, which gives a gradient that follows the artwork's layout from top to bottom. For most album art and photos that reads as the image's main colours."
+    },
+    {
+      "q": "Is it fast enough to run on every track change?",
+      "a": "Yes for typical use. The image is downsized to a 200-pixel longest side before averaging, and only a handful of one-pixel renders are made. The project runs it on the main thread; for very large images or rapid changes you can move the extraction to a background task."
+    },
+    {
+      "q": "Which iOS version does it need?",
+      "a": "The Zelcodes project targets iOS 27. The colour extraction itself only uses Core Image's `CIFilter.areaAverage()` and `UIGraphicsImageRenderer`, so the technique also works on much older versions of iOS."
+    },
+    {
+      "q": "Can I use the colours for something other than the background?",
+      "a": "Yes. `ImageGradient` has an `onFinished: ([Color]) -> ()` callback that receives the extracted colours, so you can tint buttons, sliders or text with them."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same image color background."
+    }
+  ]
+}

@@ -1,0 +1,87 @@
+{
+  "slug": "ap-transition",
+  "title": "How to build an App Store–style card transition in SwiftUI (iOS 27)",
+  "metaDescription": "Recreate the App Store Today card transition in SwiftUI: a full-screen cover that grows from the card's frame, an animated mask, and drag-to-dismiss scaling.",
+  "question": "How do I make a card expand into a full-screen detail view like the App Store Today tab in SwiftUI?",
+  "answer": "Measure the card's global frame, present a `fullScreenCover` with animations disabled, and inside it draw the card at exactly that frame before animating its size, position and mask corner radius to full screen with `.smooth(duration: 0.3, extraBounce: 0)`. To close, animate everything back to the source frame and dismiss the cover without animation in the completion handler. A pan gesture that scales the page down to 0.9 handles swipe-to-dismiss.",
+  "keywords": [
+    "App Store card transition SwiftUI",
+    "SwiftUI expand card to full screen",
+    "SwiftUI hero animation fullScreenCover",
+    "App Store Today animation SwiftUI",
+    "SwiftUI drag to dismiss card",
+    "SwiftUI matched geometry alternative fullScreenCover"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 7,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "The detail page is a real `fullScreenCover`, so it sits above navigation and tab bars. The illusion comes from presenting it **without** the system slide-up animation and then drawing it at the exact frame of the tapped card. From there SwiftUI animates the frame, the offset and the mask's corner radius from card-sized to full screen.",
+        "The card itself is hidden while the cover is up, so there is only ever one copy of it on screen. Closing reverses the animation and removes the cover silently once the card has landed back in place."
+      ]
+    },
+    {
+      "heading": "1. Record the source frame and present without animation",
+      "paragraphs": [
+        "Wrap the card in a `Button` and read its global frame with `onGeometryChange(for: CGRect.self) { $0.frame(in: .global) }`. On tap, set the presentation flag inside a `Transaction` with `disablesAnimations = true`, so the cover appears instantly instead of sliding up. The cover's content uses `.ignoresSafeArea()` so global coordinates line up with its own."
+      ]
+    },
+    {
+      "heading": "2. Grow from the card's frame",
+      "paragraphs": [
+        "Inside the cover, the hero view starts with the source width, height and offset, and the whole page is masked by a `RoundedRectangle` with the same frame and a 20 pt radius. A `.task` then flips `animateContents` with the spring, and every value interpolates to full width, a 460 pt hero height and a 55 pt corner radius.",
+        "The page's material background (`presentationBackground` with `.ultraThinMaterial`) fades in with the same flag, so the app behind softly blurs."
+      ],
+      "code": {
+        "language": "swift",
+        "code": ".mask(alignment: .topLeading) {\n    RoundedRectangle(cornerRadius: animate ? 55 : 20)\n        .frame(width: animate ? nil : sourceRect.width,\n               height: animate ? nil : sourceRect.height)\n        .offset(x: animate ? 0 : sourceRect.minX,\n                y: animate ? 0 : sourceRect.minY)\n}\n.task {\n    withAnimation(.smooth(duration: 0.3, extraBounce: 0)) { animate = true }\n}\n\nfunc dismiss() {\n    withAnimation(.smooth(duration: 0.3, extraBounce: 0),\n                  completionCriteria: .removed) {\n        dragScale = 1\n        animate = false\n    } completion: {\n        var t = Transaction(); t.disablesAnimations = true\n        withTransaction(t) { showCover = false }\n    }\n}",
+        "caption": "The mask animates from the card's rect to the full screen; dismissal waits for the animation before removing the cover."
+      }
+    },
+    {
+      "heading": "3. Drag down (or from the left edge) to dismiss",
+      "paragraphs": [
+        "SwiftUI's `DragGesture` fights with the detail `ScrollView`, so the project uses a `UIPanGestureRecognizer` through `UIGestureRecognizerRepresentable`. Its delegate only lets the pan begin when the vertical velocity beats the horizontal one or the touch starts within 30 pt of the left edge, and it makes the scroll view's own gesture wait when the content is at the top (offset of 1 pt or less).",
+        "While dragging, the page scales to `1 - progress * 0.2`, where progress is the translation divided by the 460 pt hero height. Let go below a scale of 0.9 and it dismisses; otherwise it springs back to 1 and scrolls to the top."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "func gestureRecognizer(_ g: UIGestureRecognizer,\n    shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {\n    guard let scrollView = other.view as? UIScrollView else { return false }\n    return scrollView.contentOffset.y.rounded() <= 1   // at the top\n}\n\nfunc gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {\n    guard let pan = g as? UIPanGestureRecognizer else { return false }\n    let v = pan.velocity(in: pan.view)\n    return v.y > abs(v.x) || pan.location(in: pan.view).x < 30\n}",
+        "caption": "The pan only takes over when the page is scrolled to the top or the swipe starts at the left edge."
+      }
+    },
+    {
+      "heading": "4. The details that sell it",
+      "bullets": [
+        "A press-down `ButtonStyle` scales the card to 0.95 with a 0.15 s `keyframeAnimator`. The cover reads the card's pressed size and applies the same scale, so there is no jump at the moment of the tap.",
+        "Cancel the detail scroll view's top bounce with a `visualEffect` offset on the hero (`minY > 0 ? -minY : 0`), so pulling down at the top shrinks the page instead of dragging the hero away from the edge.",
+        "The close button uses the Liquid Glass `.buttonStyle(.glass)`, fades in after the expansion, and fades out as the drag scale drops from 1 to 0.95.",
+        "An optional `isPresented` binding lets you open and close the card from code while staying in sync with taps."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Why not use matchedGeometryEffect or a zoom navigation transition?",
+      "a": "A full-screen cover renders in a separate presentation, so `matchedGeometryEffect` can't match across it. Drawing the cover at the measured source frame gives full control over the mask, the corner radius and the drag-to-dismiss scale."
+    },
+    {
+      "q": "How does swipe-to-dismiss avoid fighting the scroll view?",
+      "a": "A UIKit pan gesture's delegate makes the scroll view's gesture wait only when the content is at the top, and the pan only begins for downward swipes or touches within 30 pt of the left edge. Everywhere else the page scrolls normally."
+    },
+    {
+      "q": "Which iOS version does this need?",
+      "a": "The Zelcodes project targets iOS 27. It uses `.buttonStyle(.glass)` (iOS 26) for the close button and `UIGestureRecognizerRepresentable` (iOS 18) for the pan gesture."
+    },
+    {
+      "q": "Can the card open from code, not just a tap?",
+      "a": "Yes. The transition takes an optional `isPresented` binding. Setting it to true opens the card, setting it to false runs the same animated dismissal."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same App Store card transition."
+    }
+  ]
+}

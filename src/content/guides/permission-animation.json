@@ -1,0 +1,88 @@
+{
+  "slug": "permission-animation",
+  "title": "How to build an animated permission priming screen in SwiftUI (iOS 27)",
+  "metaDescription": "Show users what to tap before iOS asks for permission: a SwiftUI iPhone mockup with a looping glass alert and tap animation built with KeyframeAnimator.",
+  "question": "How do I show an animated preview of the iOS permission alert before asking for notification or location access in SwiftUI?",
+  "answer": "Draw a simple iPhone mockup with SwiftUI shapes at a fixed design size (402 × 874 pt) and scale it to fit with `visualEffect`. Inside it, show a placeholder alert card built from rounded rectangles and drive it with a repeating `KeyframeAnimator`: fade and scale the card in, flash a tap circle on the button you want people to press, press it to 0.9 scale, then fade out and loop. Put your title, explanation and a **Continue** button underneath, and only ask iOS for the real permission when the user taps Continue.",
+  "keywords": [
+    "SwiftUI permission priming screen",
+    "iOS permission pre-prompt SwiftUI",
+    "SwiftUI KeyframeAnimator example",
+    "push notification permission onboarding SwiftUI",
+    "location permission onboarding SwiftUI",
+    "animated permission alert SwiftUI"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 5,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "iOS only lets you show the real permission alert once, so it pays to explain it first. This screen shows a **miniature iPhone** with a wireframe of the system alert popping up, a tap landing on the right button, and the alert dismissing, on a loop. Below it sit a headline, a two-line explanation and the buttons that lead to the real request.",
+        "Nothing here is a screenshot. The phone, the alert and the tap are all SwiftUI shapes, so the mockup adapts to light and dark mode and can show a two-button or three-button alert with any button highlighted."
+      ]
+    },
+    {
+      "heading": "1. Draw the iPhone at a fixed design size",
+      "paragraphs": [
+        "Build the phone at 402 × 874 pt: a rounded rectangle screen (corner radius 55) filled with `Color.primary.opacity(0.15)`, a status bar showing 9:41, a black 120 × 37 pt capsule for the Dynamic Island, and three stacked strokes for the bezel. Then scale the whole thing down to whatever space is available, anchored to the top.",
+        "Doing the scaling in `visualEffect` means you can read the real size without a `GeometryReader` wrapping your layout, and every detail inside stays proportionally correct."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "Rectangle()\n    .foregroundStyle(.clear)\n    .overlay(alignment: .top) {\n        iPhoneMockup()                      // screen, island, bezel, alert\n            .frame(width: 402, height: 874)\n    }\n    .visualEffect { content, proxy in\n        let design = CGSize(width: 402, height: 874)\n        let ratio = min(proxy.size.width / design.width,\n                        proxy.size.height / design.height)\n        return content.scaleEffect(ratio, anchor: .top)\n    }\n    .padding(.bottom, 220)                  // room for the text and buttons",
+        "caption": "Design once at full size, then scale to fit any device."
+      }
+    },
+    {
+      "heading": "2. Loop the alert with KeyframeAnimator",
+      "paragraphs": [
+        "Describe one frame of the animation as a small struct (opacity, scale, tap opacity, tap scale) marked `@Animatable`, and hand it to `KeyframeAnimator(initialValue:repeating: true)`. The resting state is invisible and slightly enlarged (`opacity 0`, `scale 1.1`), so each loop starts with the alert settling in like the real one.",
+        "Five spring keyframes, all using `.smooth(extraBounce: 0)`, make one 3.4-second cycle: the card appears (0.7 s), the tap circle shows (0.1 s), the button presses down to 0.9 (0.2 s), it releases (0.4 s), and finally everything returns to the hidden start state over 2 s before repeating."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "@Animatable\nstruct Frame {\n    var opacity: CGFloat = 0\n    var scale: CGFloat = 1.1\n    var tapOpacity: CGFloat = 0\n    var tapScale: CGFloat = 1\n}\n\nKeyframeAnimator(initialValue: Frame(), repeating: true) { frame in\n    AlertWireframe(tapOpacity: frame.tapOpacity, tapScale: frame.tapScale)\n        .glassEffect(.clear, in: .rect(cornerRadius: 30))\n        .opacity(frame.opacity)\n        .scaleEffect(frame.scale)\n} keyframes: { _ in\n    SpringKeyframe(Frame(opacity: 1, scale: 1), duration: 0.7, spring: .smooth(duration: 0.5, extraBounce: 0))\n    SpringKeyframe(Frame(opacity: 1, scale: 1, tapOpacity: 1), duration: 0.1, spring: .smooth(duration: 0.4, extraBounce: 0))\n    SpringKeyframe(Frame(opacity: 1, scale: 1, tapOpacity: 1, tapScale: 0.9), duration: 0.2, spring: .smooth(duration: 0.4, extraBounce: 0))\n    SpringKeyframe(Frame(opacity: 1, scale: 1), duration: 0.4, spring: .smooth(duration: 0.4, extraBounce: 0))\n    SpringKeyframe(Frame(), duration: 2, spring: .smooth(duration: 0.4, extraBounce: 0))\n}",
+        "caption": "Ending on `Frame()` makes the loop seamless: the last keyframe is the initial value."
+      }
+    },
+    {
+      "heading": "3. Build the alert as a wireframe",
+      "paragraphs": [
+        "The alert card is 280 pt wide with 20 pt padding: one short bar for the title, two thinner bars for the message, then capsule buttons 45 pt tall. The card itself uses `.glassEffect(.clear, in: .rect(cornerRadius: 30))` so it reads as a system alert floating over the phone screen.",
+        "Switch the button layout with `AnyLayout`: an `HStackLayout` for two-button alerts (like notifications) and a `VStackLayout` for three-button alerts (like location). The button you want to highlight gets a gray circle overlay driven by `tapOpacity` and a `scaleEffect` driven by `tapScale`; the others stay still."
+      ]
+    },
+    {
+      "heading": "4. Add the copy and the real request",
+      "bullets": [
+        "Start the animation after a short delay (0.5 s in the demo) from `.task`, so the screen has finished presenting before the alert appears.",
+        "Underneath the phone, show a bold two-line title, a two-line caption and a capsule `.borderedProminent` **Continue** button with an optional **Ask me Later** link.",
+        "Fade the text area into the mockup with a blurred background rectangle (radius 25, extended 50 pt past its edges) instead of a hard edge.",
+        "Present the whole thing as a `fullScreenCover`, and call the real system API (for example `UNUserNotificationCenter.requestAuthorization`) from your Continue action."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Why show a fake alert before the real one?",
+      "a": "Each system permission alert can only be shown once; if the user taps Don't Allow, they have to go to Settings to change it. A priming screen explains why you need access and shows exactly which button to tap, before the one-time real prompt."
+    },
+    {
+      "q": "Which iOS version does this need?",
+      "a": "The Zelcodes project targets iOS 27. The alert card uses Liquid Glass (`glassEffect`, iOS 26+), and the keyframe state uses SwiftUI's `@Animatable` macro. `KeyframeAnimator` itself has been available since iOS 17."
+    },
+    {
+      "q": "Can it show a three-button alert like the location prompt?",
+      "a": "Yes. The configuration takes `alertButtons: .two` or `.three` and `activeTap: .one`, `.two` or `.three`. Three-button alerts stack their buttons vertically, two-button alerts sit side by side."
+    },
+    {
+      "q": "Does it work in dark mode?",
+      "a": "Yes. The phone and alert are drawn with `Color.primary` at low opacity and the background uses system colours, so the whole mockup inverts with the colour scheme."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same permission animation."
+    }
+  ]
+}

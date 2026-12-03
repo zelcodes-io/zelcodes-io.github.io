@@ -1,0 +1,96 @@
+{
+  "slug": "recorder-ui",
+  "title": "How to build a hold-to-record, slide-to-cancel chat bar in SwiftUI (iOS 27)",
+  "metaDescription": "A SwiftUI chat bar where you hold the mic to record and slide left to cancel, with a live timer, shimmering hint and a trash-can discard animation.",
+  "question": "How do I make a hold-to-record voice message button with slide to cancel in SwiftUI?",
+  "answer": "Attach a `LongPressGesture(minimumDuration: 0.3)` sequenced before a `DragGesture` to the mic button, and drive three `@GestureState` values from it: holding, recording and a horizontal offset clamped to -200...0. Show a `Text(date, style: .timer)` and a \"Slide to cancel\" hint while recording, move the button with the drag offset, and when the gesture ends treat a slide of more than 50 pt to the left as a discard. Because `@GestureState` resets itself, releasing the finger always returns the bar to its normal state.",
+  "keywords": [
+    "SwiftUI hold to record button",
+    "slide to cancel SwiftUI",
+    "SwiftUI voice message recorder UI",
+    "chat input bar SwiftUI",
+    "LongPressGesture sequenced DragGesture",
+    "SwiftUI audio record gesture"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 6,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "The bar is a text field in a capsule plus a round action button. With an empty message the button is a microphone; with text it becomes a send button. **Pressing and holding the mic** scales it up, swaps the symbol to a waveform, hides the text field behind a running timer and a shimmering \"Slide to cancel\" label, and turns the plus button into a mic.",
+        "Dragging left pulls the button along with your finger and trims the capsule from the right. Let go near the start and the recording is kept; let go after sliding far enough and the small mic jumps up, spins, and drops into a trash can that opens and closes.",
+        "The component only handles the gesture and the UI. It reports `onRecordingStart` and `onRecordingFinished(discarded:)`, and you plug in your own audio recording."
+      ]
+    },
+    {
+      "heading": "1. One sequenced gesture, three gesture states",
+      "paragraphs": [
+        "Sequence a 0.3 second long press before a `DragGesture(minimumDistance: 10)`. While any part of the sequence is active the user is holding. Once the value reaches the `.second` case the long press has succeeded and recording has started. The drag's horizontal translation, clamped between -200 and 0, becomes the slide offset.",
+        "Using `@GestureState` for all three means you never have to reset them by hand. Lift the finger and they snap back to `false`, `false` and `0`."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "@GestureState private var isHolding = false\n@GestureState private var isRecording = false\n@GestureState private var recorderOffset: CGFloat = 0\n\nLongPressGesture(minimumDuration: 0.3)\n    .sequenced(before: DragGesture(minimumDistance: 10))\n    .updating($isHolding) { _, out, _ in out = true }\n    .updating($isRecording) { value, out, _ in\n        if case .second = value { out = true }\n    }\n    .updating($recorderOffset) { value, out, _ in\n        if case let .second(_, drag) = value, let drag {\n            out = max(min(drag.translation.width, 0), -200)\n        }\n    }",
+        "caption": "`.second(_, drag)` only exists after the long press succeeds, which is what separates holding from recording."
+      }
+    },
+    {
+      "heading": "2. Drive the layout from those states",
+      "bullets": [
+        "Scale the button to 1.28 while holding and move it with `.offset(x: recorderOffset)`.",
+        "Swap `mic.fill` for `waveform` with `.contentTransition(.symbolEffect(.replace))`.",
+        "Fade the `TextField` to 0 and overlay `Text(startDate, style: .timer)` plus the slide hint while recording.",
+        "Mask the capsule with a rectangle padded by `abs(offset)` on the trailing edge, so the field shrinks as the button slides into it.",
+        "Animate with `.interpolatingSpring(duration: 0.4)` on the holding state and `.interactiveSpring(duration: 0.3)` keyed on `offset == 0`, so the button springs home on release but tracks the finger exactly mid-drag."
+      ]
+    },
+    {
+      "heading": "3. Decide keep or discard when recording ends",
+      "paragraphs": [
+        "Gesture state is gone by the time the gesture ends, so mirror the latest offset into a regular `@State` (`lastRecorderOffset`) inside `onChange(of: offset)` while recording. Then watch `isRecording`: when it flips back to `false`, check whether the last offset is past -50 pt and call `onRecordingFinished(true)` for a discard or `false` to keep it.",
+        "Attach the long-press gesture only when the message is empty and a plain tap-to-send gesture only when it is not, using `.gesture(_:isEnabled:)`."
+      ]
+    },
+    {
+      "heading": "4. The shimmer and the trash-can discard",
+      "paragraphs": [
+        "\"Slide to cancel\" is drawn twice: once in a dim grey and once in the primary colour, masked by a blurred 15 pt wide rectangle. A `.linear(duration: 3).repeatForever(autoreverses: false)` animation moves that mask from right to left, so a highlight sweeps across the text.",
+        "The discard uses two `keyframeAnimator`s on the same trigger. The mic rises 50 pt while rotating 360 degrees, drops back while shrinking to 0.5 and fades out (0.6 s in total). At the same time a trash can built from `UnevenRoundedRectangle`s scales in, its lid rotates -90 degrees to open and close, and it fades out after 0.9 s."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "Image(systemName: \"mic\")\n    .keyframeAnimator(initialValue: KeyFrame(), trigger: discardTrigger) { content, frame in\n        content\n            .scaleEffect(frame.scale, anchor: .bottom)\n            .rotationEffect(.degrees(frame.rotation))\n            .offset(y: frame.offset)\n            .opacity(frame.opacity)\n    } keyframes: { _ in\n        CubicKeyframe(KeyFrame(offset: -50, rotation: 360), duration: 0.25)\n        CubicKeyframe(KeyFrame(scale: 0.5, offset: 0, rotation: 360), duration: 0.25)\n        CubicKeyframe(KeyFrame(opacity: 0, scale: 0.5, offset: 0, rotation: 360), duration: 0.1)\n    }",
+        "caption": "`KeyFrame` is a small struct marked `@Animatable` holding opacity, scale, offset and rotation."
+      }
+    },
+    {
+      "heading": "5. Block taps during the discard without dropping the keyboard",
+      "paragraphs": [
+        "While the trash animation plays (about 0.7 s) the bar should ignore input. Using `.disabled` or `.allowsHitTesting(false)` on the whole bar would dismiss the keyboard and make the animation jump, so the project overlays a clear `Rectangle` with `.contentShape(.rect)` instead and removes it when the animation finishes."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Does this record audio?",
+      "a": "No. The bar is the interaction and animation layer. It calls `onRecordingStart` when recording begins and `onRecordingFinished(discarded:)` when it ends, and you start and stop your own `AVAudioRecorder` (or similar) in those callbacks."
+    },
+    {
+      "q": "How far do you have to slide to cancel?",
+      "a": "The button can slide up to 200 pt to the left, and releasing after more than 50 pt counts as a cancel. Both numbers are plain constants you can change."
+    },
+    {
+      "q": "Why use @GestureState instead of @State?",
+      "a": "`@GestureState` resets automatically when the gesture ends or is cancelled, so the button can never get stuck in a recording state. The one value needed after the gesture, the final offset, is copied into a regular `@State` while recording."
+    },
+    {
+      "q": "Which iOS version does this need?",
+      "a": "The Zelcodes project targets iOS 27. It relies on `keyframeAnimator` and symbol content transitions (iOS 17+) and the `@Animatable` macro for the keyframe struct, which is newer; on older targets you can conform the struct to `Animatable` by hand."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same voice recorder chat bar."
+    }
+  ]
+}

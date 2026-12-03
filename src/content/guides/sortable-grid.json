@@ -1,0 +1,92 @@
+{
+  "slug": "sortable-grid",
+  "title": "How to build a long-press drag-to-reorder grid in SwiftUI (iOS 27)",
+  "metaDescription": "Build a SwiftUI LazyVGrid you can reorder by long-pressing and dragging: a lifted preview, live reflow as items swap, and a snappy drop into the new slot.",
+  "question": "How do I make a LazyVGrid reorderable with long press and drag in SwiftUI?",
+  "answer": "Record every cell's frame in a named coordinate space with `onGeometryChange`, and attach a `UILongPressGestureRecognizer` through `UIGestureRecognizerRepresentable` so one gesture gives you both the press and the drag. On press, hide the real cell and draw a scaled-up copy in an overlay at the cell's frame plus the drag offset. On each move, find the cell whose frame contains the finger and move the dragged item to that index inside `withAnimation(.snappy)`, so the grid reflows live; on release, animate the copy to its new slot and remove it.",
+  "keywords": [
+    "SwiftUI reorder grid drag and drop",
+    "SwiftUI LazyVGrid drag to reorder",
+    "SwiftUI sortable grid",
+    "long press drag reorder SwiftUI",
+    "UIGestureRecognizerRepresentable long press",
+    "rearrange grid items SwiftUI"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 7,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "Long-press any tile and it lifts slightly (to 1.06× with a shadow) and follows your finger. As it passes over other tiles, they slide out of the way immediately, so the grid always shows the order you would get if you let go now. Release, and the lifted tile settles into its new slot.",
+        "What you drag is not the real cell. The real cell stays in the grid but becomes invisible, and a **preview copy** is drawn in an overlay on top of the grid. That separation is what lets the grid reflow underneath while the preview tracks the finger freely."
+      ]
+    },
+    {
+      "heading": "1. Store each cell's frame on the item",
+      "paragraphs": [
+        "Make your model conform to a small protocol with a `position: CGRect` property. Render the grid with `ForEach($items)` so each cell has a binding, and write its frame in a named coordinate space (`\"SORTABLEGRID\"`, set on the container) with `onGeometryChange`. Because the frame is updated whenever layout changes, positions stay correct while items animate, when the column count changes, and when the grid scrolls.",
+        "The grid is a `LazyVGrid` with a configurable column `count` and `spacing` (2 columns and 10 pt by default), optionally wrapped in a vertical `ScrollView`."
+      ]
+    },
+    {
+      "heading": "2. One long-press recognizer for press and drag",
+      "paragraphs": [
+        "A SwiftUI `LongPressGesture` sequenced into a `DragGesture` works, but it is fiddly inside a `ScrollView`. Instead, the project wraps a `UILongPressGestureRecognizer` with `minimumPressDuration` of 0.16 s in `UIGestureRecognizerRepresentable`. A long-press recognizer keeps reporting `.changed` as the finger moves, so it can act as the drag too.",
+        "Store the location from the first `.began` callback; every later location minus that start is the drag translation. Convert the current location into the grid's coordinate space with `context.converter`, so it can be compared directly with the stored cell frames."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer,\n                                     context: Context) {\n    let location = recognizer.location(in: recognizer.view)\n    switch recognizer.state {\n    case .began, .changed:\n        if startLocation == nil { startLocation = location }\n        guard let startLocation else { return }\n        let translation = CGSize(width: location.x - startLocation.x,\n                                 height: location.y - startLocation.y)\n        let gridPoint = context.converter.convert(globalPoint: location,\n                                                  to: .named(\"SORTABLEGRID\"))\n        onChanged(gridPoint, translation)\n    default:\n        startLocation = nil\n        onEnd()\n    }\n}",
+        "caption": "No separate pan gesture is needed: the long press reports movement after it begins."
+      }
+    },
+    {
+      "heading": "3. Lift a preview in an overlay",
+      "paragraphs": [
+        "On the first change, save the item as `draggingItem` and its current frame as `draggingStartRect`, then set `isDragging = true` on the next run-loop pass so the scale-up animates. The real cell gets `.opacity(0)` while it is the dragging item.",
+        "In an `.overlay(alignment: .topLeading)` on the grid, draw your preview view at the saved frame's size, offset to its `minX` and `minY`, and then offset again by the drag translation. Scale it to `previewScale` using the scoped `.animation(.snappy(duration: 0.3, extraBounce: 0)) { content in ... }` form, so only the scale animates and the position follows the finger directly. The whole grid uses `.allowsHitTesting(draggingItem == nil)` so other tiles can't be grabbed mid-drag."
+      ]
+    },
+    {
+      "heading": "4. Reorder live while dragging",
+      "paragraphs": [
+        "On every move, find the index of the item whose stored frame contains the finger. If it differs from the dragged item's index, remove the dragged item and insert it at the new index inside `withAnimation(.snappy(duration: 0.25, extraBounce: 0))`. The other cells animate to their new places, and their `onGeometryChange` updates their frames.",
+        "A `swapLock` flag blocks a second swap until the next run-loop pass, which stops the item bouncing back and forth while frames are still updating."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "private func reorder(location: CGPoint) {\n    guard !swapLock, let draggingItem,\n          let source = items.firstIndex(where: { $0.id == draggingItem.id }),\n          let destination = items.firstIndex(where: { $0.position.contains(location) }),\n          destination != source else { return }\n\n    swapLock = true\n    withAnimation(.snappy(duration: 0.25, extraBounce: 0)) {\n        let item = items.remove(at: source)\n        items.insert(item, at: destination)\n    }\n    DispatchQueue.main.async { swapLock = false }\n}",
+        "caption": "Moving (remove and insert) rather than swapping keeps the rest of the order intact."
+      }
+    },
+    {
+      "heading": "5. Drop into the new slot",
+      "paragraphs": [
+        "When the gesture ends, wait one run-loop pass so any pending frame updates land, then in a single `withAnimation(.snappy(duration: 0.3, extraBounce: 0), completionCriteria: .logicallyComplete)` set `isDragging = false`, reset the offset to zero, and replace `draggingStartRect` with the dragged item's **current** frame. The preview scales down and glides into the slot the item now occupies. In the completion handler, clear the dragging item, which removes the preview and shows the real cell in the same spot."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Why not use SwiftUI's .draggable and .dropDestination?",
+      "a": "System drag and drop shows its own drag preview and only tells you about the drop, so the grid can't reflow live under the finger. A custom gesture with stored cell frames gives you full control over the lift, the live reorder and the drop animation."
+    },
+    {
+      "q": "Can I change the number of columns?",
+      "a": "Yes. The column count is part of the config. The demo changes it from 2 to 5 with a `Stepper` and animates the change with `.smooth(duration: 0.3, extraBounce: 0)`; frames stay correct because each cell re-reports its geometry."
+    },
+    {
+      "q": "Does it work inside a ScrollView?",
+      "a": "Yes. Pass `isScrollable: true` and the grid is wrapped in a vertical `ScrollView`. A tile is only picked up after a 0.16 s hold, so a swipe that starts moving straight away still scrolls the grid."
+    },
+    {
+      "q": "Which iOS version does this need?",
+      "a": "The Zelcodes project targets iOS 27. The gesture uses `UIGestureRecognizerRepresentable`, which needs iOS 18 or later, and the drop uses `withAnimation(_:completionCriteria:_:completion:)` from iOS 17."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same sortable grid."
+    }
+  ]
+}

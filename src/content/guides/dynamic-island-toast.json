@@ -1,0 +1,93 @@
+{
+  "slug": "dynamic-island-toast",
+  "title": "How to build a Dynamic Island toast in SwiftUI (iOS 27)",
+  "metaDescription": "Make a toast spring out of the Dynamic Island in SwiftUI: an overlay window, a pill sized to the real island and a no-overshoot collapse.",
+  "question": "How do I show a toast that expands out of the Dynamic Island in SwiftUI?",
+  "answer": "Put the toast in its own pass-through `UIWindow` above the app, draw it as a black shape that starts exactly the size and position of the hardware Dynamic Island, and animate its frame to a full-width card with a spring. Render the content at its expanded size and shrink it with `scaleEffect` while collapsing, so text never re-wraps, and collapse with a non-bouncy spring so the pill lands exactly on the island.",
+  "keywords": [
+    "SwiftUI Dynamic Island toast",
+    "Dynamic Island notification SwiftUI",
+    "toast from Dynamic Island",
+    "SwiftUI toast overlay window",
+    "Dynamic Island animation SwiftUI",
+    "iOS 27 toast SwiftUI"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 6,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "The trick is that the toast **starts as a copy of the Dynamic Island**. A black pill with the island's exact width and height sits on top of the hardware island, so the user can't see where one ends and the other begins. When the toast appears, that pill springs open into a card; when it hides, it shrinks back to the island's size and disappears in a single frame.",
+        "Three pieces make it work: a separate window so the toast floats above sheets and navigation, accurate island metrics, and an animation that changes the frame while scaling the content instead of re-laying it out."
+      ]
+    },
+    {
+      "heading": "1. Present it in a pass-through overlay window",
+      "paragraphs": [
+        "A SwiftUI `.overlay` lives inside your view hierarchy, so sheets and full-screen covers would draw on top of it. Instead, grab the app's `UIWindowScene` and add a second `UIWindow` above it. Override `hitTest` so touches outside the toast fall through to the app underneath."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "final class PassThroughWindow: UIWindow {\n    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {\n        guard super.hitTest(point, with: event) != nil,\n              let root = rootViewController?.view else { return nil }\n        // Only claim touches that land on actual SwiftUI content.\n        return root.layer.hitTest(point)?.name == nil ? root : nil\n    }\n}\n\n// Once, from any view: find the scene and add the window.\nlet window = PassThroughWindow(windowScene: scene)\nwindow.backgroundColor = .clear\nwindow.rootViewController = UIHostingController(rootView: ToastView(window: window))\nwindow.rootViewController?.view.backgroundColor = .clear\nwindow.isHidden = false",
+        "caption": "The overlay window sits above the app and lets touches through everywhere except the toast."
+      }
+    },
+    {
+      "heading": "2. Match the hardware island exactly",
+      "paragraphs": [
+        "If the resting pill is even a point bigger or smaller than the real island, the hand-off shows as a visible snap. Use the island's real size for the device family (for example 126 × 37.33 pt on iPhone 14 Pro through iPhone 17, and a smaller island on the newest Pro models) and centre it 11 pt from the top of the screen.",
+        "On phones without a Dynamic Island, slide the same card down from above the safe area instead."
+      ]
+    },
+    {
+      "heading": "3. Animate the frame, scale the content",
+      "paragraphs": [
+        "Lay out the toast content at its **expanded** size, then use `scaleEffect(x:y:)` to squeeze it into the island while collapsed. The background shape animates its real `frame`, but the text and icon never re-layout, so nothing wraps or jumps mid-animation. A small blur and fade on the content hides it while it is island-sized."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "let scaleX = isExpanded ? 1 : islandWidth / expandedWidth\nlet scaleY = isExpanded ? 1 : islandHeight / expandedHeight\n\nConcentricRectangle(corners: .concentric(minimum: .fixed(30)), isUniform: true)\n    .fill(.black)\n    .overlay {\n        ToastContent()\n            .frame(width: expandedWidth, height: expandedHeight)\n            .scaleEffect(x: scaleX, y: scaleY)\n            .blur(radius: isExpanded ? 0 : 5)\n            .opacity(isExpanded ? 1 : 0)\n    }\n    .frame(width: isExpanded ? expandedWidth : islandWidth,\n           height: isExpanded ? expandedHeight : islandHeight)\n    .geometryGroup()\n    .animation(isExpanded ? .bouncy(duration: 0.3, extraBounce: 0)\n                          : .smooth(duration: 0.32), value: isExpanded)",
+        "caption": "`ConcentricRectangle` (iOS 26+) keeps the card's corners concentric with the screen corners."
+      }
+    },
+    {
+      "heading": "4. Collapse without overshoot",
+      "paragraphs": [
+        "Use a bouncy spring to open and a **smooth, no-bounce** spring to close. A bouncy collapse would shrink the pill past the island and spring back, which shows as a flicker around the island's edge. When the collapse has settled, hide the pill in a single frame rather than fading it, so no halo is left behind.",
+        "Hide the status bar instantly when the toast opens (the card covers it anyway) and bring it back with a short fade only after the collapse finishes."
+      ]
+    },
+    {
+      "heading": "5. Add the details that make it feel native",
+      "bullets": [
+        "Pop the SF Symbol in with a `keyframeAnimator`: scale from 0.35 with a small twist, overshoot to about 1.18, then settle.",
+        "Swipe up on the card to dismiss, and sync that back to the `isPresented` binding.",
+        "Give each toast a stable `id` so the binding knows which toast was dismissed.",
+        "Wrap it all in one modifier: `.dynamicIslandToast(isPresented: $show, value: toast)`."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Can an app draw inside the real Dynamic Island?",
+      "a": "Only Live Activities can put content in the Dynamic Island itself. This effect draws a black shape that exactly covers the island in your own app, which is why it needs the island's precise size and position."
+    },
+    {
+      "q": "Does it work on iPhones without a Dynamic Island?",
+      "a": "Yes. Without an island the same card slides down from the top safe area instead of growing out of the pill."
+    },
+    {
+      "q": "Why use a separate UIWindow instead of a SwiftUI overlay?",
+      "a": "An overlay is part of your view hierarchy, so sheets, full-screen covers and alerts can cover it. A second window above the app keeps the toast on top of everything, and a pass-through `hitTest` keeps the rest of the screen tappable."
+    },
+    {
+      "q": "Which iOS version does this need?",
+      "a": "The Zelcodes project targets iOS 27 and uses `ConcentricRectangle` (iOS 26+) for the card's corners. On older iOS you can swap in a `RoundedRectangle` with a continuous corner style."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same Dynamic Island toast."
+    }
+  ]
+}

@@ -1,0 +1,86 @@
+{
+  "slug": "threads-dismiss",
+  "title": "How to build a Threads-style swipe-up to dismiss in SwiftUI (iOS 27)",
+  "metaDescription": "Dismiss a SwiftUI screen by pulling past the bottom of a ScrollView: measure the over-scroll, fill a ring indicator and dismiss when the finger lifts.",
+  "question": "How do I dismiss a SwiftUI view by pulling up past the bottom of a ScrollView?",
+  "answer": "Measure how far the scroll view is pulled past its bottom with `onScrollGeometryChange` (`max(contentHeight - containerHeight, 0) - offset`), and track the finger with a `simultaneousGesture(DragGesture(minimumDistance: 0))` and `@GestureState`. When the finger lifts and the over-scroll is beyond a threshold (120 pt in the demo), call `dismiss()`. Show progress with a small circle at the bottom whose two mirrored `trim` strokes fill as the user pulls.",
+  "keywords": [
+    "SwiftUI swipe up to dismiss",
+    "SwiftUI pull to dismiss ScrollView",
+    "Threads style dismiss SwiftUI",
+    "SwiftUI overscroll gesture",
+    "SwiftUI dismiss view on scroll",
+    "onScrollGeometryChange bottom offset"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 6,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "On a detail screen, the user scrolls to the last reply and **keeps pulling**. A small circle with a chevron slides up from the bottom, a ring fills around it, and once it's full the circle turns solid with a tiny bounce and a haptic tick. Lifting the finger at that point goes back to the previous screen; letting go early just bounces back.",
+        "It's packaged as a modifier on `ScrollView`, used as `.swipeUpToDismiss(120) { dismiss() }`, so it works with any scroll content and any dismiss action."
+      ]
+    },
+    {
+      "heading": "1. Measure the over-scroll at the bottom",
+      "paragraphs": [
+        "Flip the usual offset so the bottom of the content is zero: `max(contentHeight - containerHeight, 0) - offset`. Positive values mean there is still content below; negative values mean the user has pulled past the end. The `max(..., 0)` handles content shorter than the screen.",
+        "To know whether a finger is down, attach a `DragGesture(minimumDistance: 0)` with `simultaneousGesture` and update a `@GestureState` flag. From iOS 18 a simultaneous gesture runs alongside the scroll view's own pan instead of blocking it."
+      ],
+      "code": {
+        "language": "swift",
+        "code": ".onScrollGeometryChange(for: CGFloat.self) {\n    let offset = $0.contentOffset.y + $0.contentInsets.top\n    // 0 at the bottom, negative when pulled past it\n    return max($0.contentSize.height - $0.containerSize.height, 0) - offset\n} action: { _, newValue in\n    bottomOffset = newValue\n    checkAndDismiss()\n}\n.onChange(of: isDragging) { _, dragging in\n    // Only arm it if the touch starts near the bottom.\n    if dragging { isEligible = bottomOffset < threshold * 1.2 }\n    checkAndDismiss()\n}\n\nfunc checkAndDismiss() {\n    if !isDragging && isEligible && -bottomOffset >= threshold && !didDismiss {\n        onDismiss()\n        didDismiss = true\n    }\n}"
+      }
+    },
+    {
+      "heading": "2. Only dismiss on release, and only once",
+      "paragraphs": [
+        "The check runs both when the offset changes and when the finger state changes, and it requires the finger to be up. That way the screen never closes mid-pull and the user can still change their mind by pushing back down.",
+        "When the touch starts, the modifier records whether it began within 1.2 x the threshold of the bottom. A fast scroll from far up the page that overshoots the end won't arm it. A `didDismiss` flag stops a second call while the bounce settles, and it resets once the offset is back above -10 pt."
+      ]
+    },
+    {
+      "heading": "3. Draw the filling ring",
+      "paragraphs": [
+        "The indicator is a 55 pt circle in an `.overlay(alignment: .bottom)`. During the first 50 pt of pulling it slides up 50 pt and fades in. After that, progress runs from 0 to 1 over the rest of the distance up to the threshold: `(pull - 50) / (threshold - 50)`.",
+        "The ring is two copies of the same trimmed circle, each trimmed to half the progress, rotated 90° so they start at the bottom, and one mirrored with `.scale(x: -1)`. They grow up both sides and meet at the top. The chevron rotates by `progress * 90` degrees as it fills."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "ZStack {\n    Circle().opacity(isFull ? 1 : 0)\n\n    ForEach([1.0, -1.0], id: \\.self) { mirror in\n        Circle()\n            .trim(from: 0, to: progress / 2)\n            .stroke(lineWidth: 3)\n            .rotation(.degrees(90))\n            .scale(x: mirror)\n    }\n    .padding(3)\n\n    Image(systemName: \"chevron.down\")\n        .rotationEffect(.degrees(progress * 90))\n}\n.frame(width: 55, height: 55)"
+      }
+    },
+    {
+      "heading": "4. Confirm the moment it's ready",
+      "bullets": [
+        "When progress reaches 1, the inner circle fills and the chevron switches to the background colour so it stays visible.",
+        "A `keyframeAnimator` triggered by the full state scales the indicator to 1.1 and back to 1, 0.15 s each way.",
+        "`.sensoryFeedback(.selection, trigger: isFull)` with a condition that only fires when it becomes full, not when it empties again.",
+        "`.allowsHitTesting(false)` on the indicator so it never steals touches from the scroll view."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Does it work for sheets as well as pushed screens?",
+      "a": "Yes. The modifier only calls the closure you pass in. In the demo that closure calls `@Environment(\\.dismiss)`, which pops a navigation push and also closes a sheet."
+    },
+    {
+      "q": "Why not use a DragGesture to measure the pull?",
+      "a": "The scroll view already knows exactly how far it is rubber-banding past the end. Reading that with `onScrollGeometryChange` keeps the native scroll physics, and the drag gesture is only used to know when the finger is down."
+    },
+    {
+      "q": "Which iOS version does this need?",
+      "a": "The Zelcodes project targets iOS 27. The technique needs iOS 18 or later for `onScrollGeometryChange` and for simultaneous gestures to work together with a `ScrollView`; the bounce uses `keyframeAnimator` and the haptic uses `sensoryFeedback`."
+    },
+    {
+      "q": "How do I change how far the user has to pull?",
+      "a": "Pass a different threshold to `.swipeUpToDismiss(_:)`. The first 50 pt are used to bring the indicator in, so the threshold should be comfortably larger than that."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same swipe-up to dismiss."
+    }
+  ]
+}

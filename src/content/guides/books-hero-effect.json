@@ -1,0 +1,83 @@
+{
+  "slug": "books-hero-effect",
+  "title": "How to build a Books-style cover-to-detail hero effect in SwiftUI (iOS 27)",
+  "metaDescription": "Build a book-cover hero effect in SwiftUI: shelf cards morph into a swipeable full-screen pager with matchedGeometryEffect, progress-driven blur and fades.",
+  "question": "How do I make a horizontal list of covers expand into a swipeable full-screen detail view in SwiftUI?",
+  "answer": "Give every shelf card and every full-screen detail page the same `matchedGeometryEffect` id, and swap between them inside `withAnimation(.interpolatingSpring(duration: 0.3))`. Inside each detail page, measure its current width with a `GeometryReader` and divide it by the full width to get a 0–1 progress that drives the text's blur and opacity. Open the pager at the tapped cover with `defaultScrollAnchor`, and when the user swipes to another book, scroll the shelf to match so it closes back into the right cover.",
+  "keywords": [
+    "SwiftUI hero animation horizontal scroll",
+    "matchedGeometryEffect ScrollView SwiftUI",
+    "Apple Books style animation SwiftUI",
+    "SwiftUI expand card to detail pager",
+    "SwiftUI book cover transition",
+    "SwiftUI swipe between detail views hero"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 7,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "There are two scroll views. The **source** is a horizontal shelf of 160 pt covers. The **detail** is a full-screen horizontal pager drawn in an overlay above everything. Each item exists in both, tied together by `matchedGeometryEffect` with the item's id.",
+        "When a cover is tapped, the shelf removes its cards and the pager inserts its pages in the same animation, so SwiftUI morphs every card from its shelf position to its page position at once. The tapped cover becomes the full card, and its neighbours fly in on either side, ready to swipe."
+      ]
+    },
+    {
+      "heading": "1. Share geometry between the shelf and the pager",
+      "paragraphs": [
+        "Both scroll views take a binding to one config (`expandDetailView`, `sourceIndex`, `dismissIndex`, plus 10 pt spacing and a 30 pt corner radius). Shelf cards are only rendered while `expandDetailView` is false, each with a clear `Rectangle` background carrying `matchedGeometryEffect(id: item.id)`. The pager is only rendered while it is true, and each page's clear `Rectangle` carries the same id.",
+        "The cover image has a second matched id, so inside the detail page it lands in its own 160 × 220 pt slot rather than stretching to fill the card."
+      ]
+    },
+    {
+      "heading": "2. Turn the morph into a progress value",
+      "paragraphs": [
+        "Each detail page lays its content out at the full page size, then frames it to the size the matched geometry currently gives it, aligned to the top. A `GeometryReader` reads that animating width, so `innerWidth / fullWidth` is a progress value that runs from card-sized to 1 during the spring. The text and bottom bar stay invisible until progress passes 0.7, then fade in, while a blur clears as progress approaches 1."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "Rectangle()\n    .foregroundStyle(.clear)\n    .overlay {\n        GeometryReader {\n            let inner = $0.size\n            let progress = max(min(inner.width / size.width, 1), 0)\n\n            DetailPage(item, progress: progress)\n                .frame(width: size.width, height: size.height)\n                .frame(width: inner.width, height: inner.height, alignment: .top)\n                .background(.background)\n                .clipShape(.rect(cornerRadius: 30))\n        }\n    }\n    .matchedGeometryEffect(id: item.id, in: namespace)\n    .frame(width: size.width, height: size.height)\n\n// In DetailPage:\nvar opacity: CGFloat { progress > 0.7 ? min((progress - 0.7) * 3.4, 1) : 0 }\nvar blur: CGFloat { (1 - progress) * 6 }",
+        "caption": "Content is laid out at full size and revealed by the frame, so text never re-wraps mid-animation."
+      }
+    },
+    {
+      "heading": "3. Open at the tapped cover and keep the shelf in sync",
+      "paragraphs": [
+        "The pager has to start on the tapped page, not page 0. Its `defaultScrollAnchor` for `.initialOffset` uses an x anchor of `sourceIndex / (count - 1)`, so it appears already scrolled to the right page. Paging uses `.scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))`.",
+        "When paging settles on a different book (detected in `onScrollPhaseChange` when the phase returns to `.idle`), the config's `dismissIndex` is set and the shelf scrolls itself to `index * (cardWidth + spacing)`. Closing then morphs the page back into a cover that is actually on screen."
+      ]
+    },
+    {
+      "heading": "4. Finishing touches",
+      "bullets": [
+        "Use `.scrollClipDisabled()` on both scroll views so cards are not clipped while they fly between positions.",
+        "Dim the background with `.ultraThinMaterial` plus 30% black while the detail is showing.",
+        "Toggle `allowsHitTesting` so only the visible layer (shelf or pager) takes touches.",
+        "Close by setting `expandDetailView = false` with the same spring, then reset the config in the pager's `onDisappear`.",
+        "Several shelves can share one `@Namespace` as long as each has its own config, as the demo does with its Scenic and Abstract rows."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Why does every card animate, not just the tapped one?",
+      "a": "Every shelf card and every pager page share ids, and both sets swap in the same transaction. That is what makes the neighbouring books fly into place beside the open one, ready to swipe."
+    },
+    {
+      "q": "How do you stop the text from jumping during the animation?",
+      "a": "The page content is always laid out at the full page size and only its outer frame animates, so nothing re-wraps. The text is also hidden until the morph is about 70% done and blurred until it finishes."
+    },
+    {
+      "q": "What happens if I swipe to another book and close it?",
+      "a": "The shelf scrolls to that book while the detail is open, so the closing animation lands on the cover you were looking at, not the one you first tapped."
+    },
+    {
+      "q": "Which iOS version does this need?",
+      "a": "The Zelcodes project targets iOS 27. It relies on `ScrollPosition`, `onScrollPhaseChange` with a context, and `defaultScrollAnchor(_:for:)`, which all need iOS 18 or later."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same Books hero effect."
+    }
+  ]
+}

@@ -1,0 +1,90 @@
+{
+  "slug": "undo-helper",
+  "title": "How to build an undo and redo property wrapper in SwiftUI (iOS 27)",
+  "metaDescription": "Add undo and redo to any SwiftUI state with one property wrapper: an @Observable box, the environment UndoManager and a self-registering redo.",
+  "question": "How do I add undo and redo to a @State variable in SwiftUI?",
+  "answer": "Write a `@propertyWrapper` that conforms to `DynamicProperty`, stores the value in an `@Observable` class held in `@State`, and reads `@Environment(\\.undoManager)`. Before a change, capture the old value and call `undoManager.registerUndo(withTarget:)` with a closure that registers itself again (which becomes the redo) and restores the old value. Call `registerUndo()` once at the start of a drag or slider edit, use a binding that registers automatically for one-shot controls like toggles, and call `undoManager.undo()` and `redo()` from buttons.",
+  "keywords": [
+    "SwiftUI undo redo",
+    "SwiftUI UndoManager",
+    "undo state SwiftUI property wrapper",
+    "SwiftUI environment undoManager",
+    "registerUndo withTarget SwiftUI",
+    "DynamicProperty property wrapper SwiftUI"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 5,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "The demo has a photo layer you can drag around a canvas, a volume slider and a mute toggle, plus Undo and Redo buttons. Each drag, slider edit or toggle becomes **one step** in the history, and undoing animates the layer back with a spring.",
+        "All of it comes from a small `@UndoState` property wrapper that you use in place of `@State`. It doesn't keep its own history; it registers changes with the window's `UndoManager`, which already handles the undo and redo stacks."
+      ]
+    },
+    {
+      "heading": "1. Box the value in an observable class",
+      "paragraphs": [
+        "`UndoManager` needs a reference-type target, and the undo closure has to write the value back after the view has moved on. So the value lives in an `@Observable` class, and registering an undo captures the current value before it changes.",
+        "The trick for redo is that the undo closure **registers itself again** before restoring the old value. `UndoManager` treats anything registered while undoing as a redo action, so the same function covers both directions."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "@Observable\nclass UndoObject<Value: Equatable> {\n    var value: Value\n    init(value: Value) { self.value = value }\n\n    func registerUndo(_ manager: UndoManager?) {\n        guard let manager else { return }\n        let oldValue = value\n        manager.registerUndo(withTarget: self) { target in\n            target.registerUndo(manager)   // becomes the redo\n            target.value = oldValue\n        }\n    }\n}"
+      }
+    },
+    {
+      "heading": "2. Wrap it as a DynamicProperty",
+      "paragraphs": [
+        "The property wrapper holds the object in `@State` (so it survives view updates) and reads `@Environment(\\.undoManager)`. Conforming to `DynamicProperty` is what lets SwiftUI fill in those two before each `body` call.",
+        "It exposes the value as `wrappedValue`, a plain binding as `projectedValue` (`$volume`), and helper methods you reach through the underscore name: `_volume.registerUndo()`, `_volume.undo()` and `_volume.redo()`."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "@propertyWrapper\nstruct UndoState<Value: Equatable>: DynamicProperty {\n    @State private var object: UndoObject<Value>\n    @Environment(\\.undoManager) private var undoManager\n\n    init(wrappedValue: Value) {\n        _object = State(wrappedValue: UndoObject(value: wrappedValue))\n    }\n\n    var wrappedValue: Value {\n        get { object.value }\n        nonmutating set { object.value = newValue }\n    }\n\n    func registerUndo() { object.registerUndo(undoManager) }\n    func undo() { undoManager?.undo() }\n    func redo() { undoManager?.redo() }\n}"
+      }
+    },
+    {
+      "heading": "3. Register once per gesture, not per frame",
+      "paragraphs": [
+        "If you registered on every change, one drag would create dozens of undo steps. Instead, register once when an edit **starts**, and let one-shot controls use a binding that registers for you:"
+      ],
+      "bullets": [
+        "**Toggle:** a second binding, `undoBinding`, registers and then sets in the same call, so `Toggle(\"Mute Audio\", isOn: _isMuted.undoBinding)` needs no extra code.",
+        "**Slider:** use the `onEditingChanged` closure and call `_volume.registerUndo()` when it reports `true`.",
+        "**Drag:** keep a `@GestureState` flag and call `_dragValue.registerUndo()` in `onChange(of:)` when it turns true. When it turns false, save the final offset as the base for the next drag.",
+        "**Undo animation:** wrap the call in `withAnimation(.bouncy(duration: 0.45, extraBounce: 0.1))` so restored values spring into place."
+      ]
+    },
+    {
+      "heading": "4. Things to keep in mind",
+      "bullets": [
+        "The history belongs to the window's `UndoManager`, not to one property. Calling `undo()` on any `@UndoState` undoes the most recent change from any of them, in order.",
+        "The object removes its actions from the manager in `deinit`, so a dismissed screen doesn't leave stale undo steps behind.",
+        "Store related values together (the demo keeps a drag's offset and its last resting offset in one `Equatable` struct) so one undo restores both."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Why not keep my own array of previous values?",
+      "a": "`UndoManager` already handles undo and redo stacks, grouping, and clearing redo when a new change is made. Registering with it also keeps your history consistent with any other undo actions in the same window."
+    },
+    {
+      "q": "Why does a slider only create one undo step?",
+      "a": "Undo is registered when the slider reports that editing began, capturing the value before the drag. The many value changes during the drag are not registered, so undo jumps straight back to where the drag started."
+    },
+    {
+      "q": "Which iOS version does this need?",
+      "a": "The Zelcodes project targets iOS 27. The wrapper itself only needs `@Observable` (iOS 17 and later), `DynamicProperty` and the environment `undoManager`, so it doesn't depend on any iOS 26 API."
+    },
+    {
+      "q": "Can I use it with any type?",
+      "a": "Any value type that conforms to `Equatable`: numbers, Bools, `CGSize`, or your own structs."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same undo and redo state helper."
+    }
+  ]
+}

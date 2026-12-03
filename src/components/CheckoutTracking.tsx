@@ -23,6 +23,12 @@ function sourceFromReferrer(ref: string): Touch {
   }
   if (host === location.hostname) return {};
   const map: [RegExp, string, string][] = [
+    [/(^|\.)chatgpt\.com$|(^|\.)openai\.com$/, "chatgpt", "ai"],
+    [/(^|\.)perplexity\.ai$/, "perplexity", "ai"],
+    [/^gemini\.google\.com$|^bard\.google\.com$/, "gemini", "ai"],
+    [/(^|\.)claude\.ai$/, "claude", "ai"],
+    [/^copilot\.microsoft\.com$/, "copilot", "ai"],
+    [/(^|\.)you\.com$|(^|\.)phind\.com$|(^|\.)kagi\.com$|(^|\.)deepseek\.com$|(^|\.)grok\.com$|(^|\.)meta\.ai$|(^|\.)mistral\.ai$/, "other-ai", "ai"],
     [/(^|\.)instagram\.com$/, "instagram", "social"],
     [/(^|\.)facebook\.com$|(^|\.)fb\.com$/, "facebook", "social"],
     [/(^|\.)youtube\.com$|^youtu\.be$/, "youtube", "social"],

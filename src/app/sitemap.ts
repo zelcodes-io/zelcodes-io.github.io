@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { animations } from "@/lib/animations";
 import { blogPosts } from "@/lib/blog";
+import { getGuides } from "@/lib/guides";
 
 export const dynamic = "force-static";
 
@@ -14,6 +15,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const staticRoutes: MetadataRoute.Sitemap = [
     { url: `${base}/`, lastModified: now, changeFrequency: "weekly", priority: 1 },
     { url: `${base}/blog`, lastModified: now, changeFrequency: "weekly", priority: 0.7 },
+    { url: `${base}/guides/`, lastModified: now, changeFrequency: "weekly", priority: 0.8 },
   ];
 
   const animationRoutes = animations.map((a) => ({
@@ -32,5 +34,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 0.6,
     }));
 
-  return [...staticRoutes, ...animationRoutes, ...blogRoutes];
+  const guideRoutes = getGuides().map((g) => ({
+    url: `${base}/guides/${g.slug}/`,
+    lastModified: new Date(g.publishedAt),
+    changeFrequency: "monthly" as const,
+    priority: 0.8,
+  }));
+
+  return [...staticRoutes, ...animationRoutes, ...guideRoutes, ...blogRoutes];
 }

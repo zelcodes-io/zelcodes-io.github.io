@@ -1,0 +1,82 @@
+{
+  "slug": "apple-tv-carousel",
+  "title": "How to build an Apple TV–style parallax hero carousel in SwiftUI (iOS 27)",
+  "metaDescription": "Build a TV-app style hero carousel in SwiftUI: stacked pages pinned with visualEffect, a 60 pt parallax shift, crossfades and a stretchy pull-down header.",
+  "question": "How do I make a parallax hero carousel like the Apple TV app in SwiftUI?",
+  "answer": "Use a paging horizontal `ScrollView` with full-width pages, then in `visualEffect` offset each page by `-minX` so all pages stay stacked in place, plus a small parallax shift of up to 60 pt. Fade each page out as the scroll progress passes its index so the next page shows through underneath, and use `backgroundExtensionEffect()` so the artwork fills the padding the parallax reveals.",
+  "keywords": [
+    "SwiftUI parallax carousel",
+    "Apple TV style carousel SwiftUI",
+    "SwiftUI hero carousel paging",
+    "visualEffect parallax ScrollView SwiftUI",
+    "backgroundExtensionEffect SwiftUI",
+    "SwiftUI stretchy header carousel"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 6,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "In a normal paging carousel the pages slide past each other. Here they **don't move at all**: every page is pinned to the same spot, stacked like a `ZStack`, and swiping fades the top page away to reveal the next one while the artwork drifts sideways a little. That drift is the parallax.",
+        "It is still a real `ScrollView`, so you keep native paging, velocity and the scroll position API. The pinning, the parallax and the fade all happen in `visualEffect` and plain opacity, driven by the scroll offset."
+      ]
+    },
+    {
+      "heading": "1. Pin every page in place with visualEffect",
+      "paragraphs": [
+        "Lay the pages out in a `LazyHStack(spacing: 0)` inside a horizontal `ScrollView` with `.scrollTargetBehavior(.paging)`. Each page reads its own `minX` in the scroll view's coordinate space. Offsetting by `-minX` cancels the scroll, so the page stays still; a second offset of `movement * progress` (with `movement = 60` and progress clamped to -1...1) adds the parallax. A `zIndex` of `-index` keeps earlier pages on top."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "ForEach(collection) { page in\n    let index = collection.firstIndex(where: { $0.id == page.id }) ?? 0\n    let isLast = index == collection.count - 1\n    // 0 while this page is current, 1 once the next page is fully in.\n    let fade = isLast ? 0 : max(min(progress - CGFloat(index), 1), 0)\n\n    page\n        .frame(width: size.width, height: size.height)\n        .compositingGroup()\n        .opacity(1 - fade)\n        .visualEffect { content, proxy in\n            let minX = proxy.frame(in: .scrollView(axis: .horizontal)).minX\n            let shift = max(min(minX / size.width, 1), -1)\n            return content\n                .offset(x: -minX)          // cancel the scroll\n                .offset(x: 60 * shift)     // parallax drift\n        }\n        .zIndex(Double(-index))\n}",
+        "caption": "Pages stay stacked; the scroll offset only drives the fade and a 60 pt drift."
+      }
+    },
+    {
+      "heading": "2. Crossfade with scroll progress",
+      "paragraphs": [
+        "Read the horizontal offset with `onScrollGeometryChange` and divide it by the page width to get a continuous `progress` (1.0 means the second page is fully in place). Each page's opacity is `1 - clamp(progress - index, 0, 1)`, so the current page fades out exactly as fast as you swipe and the next one, already sitting underneath, is revealed. The last page never fades because nothing sits behind it.",
+        "The same progress, rounded, gives you the active index for the title, buttons and any page indicator."
+      ]
+    },
+    {
+      "heading": "3. Fill the edges with backgroundExtensionEffect",
+      "paragraphs": [
+        "A 60 pt drift would normally expose a strip of empty space at the edge of the artwork. Each page is clipped, then given `.backgroundExtensionEffect()` and `.safeAreaPadding(.horizontal, movement + 10)`, so the system extends the image's edges into that extra padding. A `Rectangle` mask that ignores the safe area keeps the extended edges inside the page bounds.",
+        "The outer vertical `ScrollView` also uses `backgroundExtensionEffect()`, so the artwork extends up behind the status bar."
+      ]
+    },
+    {
+      "heading": "4. Add the stretchy header and the text fade",
+      "bullets": [
+        "Embed the 500 pt tall carousel in a vertical `ScrollView`. On pull-down, `verticalOffset = max(-offset, 0)`; grow the carousel to `500 + verticalOffset` and offset it by `-verticalOffset` so the artwork stretches instead of leaving a gap.",
+        "Show the title, genre line and Play button only on the active page, and hide them while the scroll phase is `.interacting` with a `.linear(duration: 0.18)` fade so text never slides with the swipe.",
+        "Use `Group(subviews:)` so the carousel accepts any `@ViewBuilder` content: `AppleTVCarousel(position: $pos) { ShowArtwork() }`.",
+        "Expose a `ScrollPosition` binding so the carousel can also be moved from code."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Why use a ScrollView instead of a DragGesture and a ZStack?",
+      "a": "The scroll view gives you native paging, flick velocity, rubber-banding and accessibility for free. `visualEffect` lets you turn its offset into any visual change without breaking that behaviour."
+    },
+    {
+      "q": "How strong is the parallax?",
+      "a": "The artwork drifts up to 60 pt as a page moves one full width. It is a single `movement` property, so you can tune it, and the horizontal padding for the edge extension follows it (`movement + 10`)."
+    },
+    {
+      "q": "Which iOS version does this need?",
+      "a": "The Zelcodes project targets iOS 27. `backgroundExtensionEffect()` needs iOS 26, and `onScrollGeometryChange`, `onScrollPhaseChange`, `ScrollPosition` and `Group(subviews:)` need iOS 18."
+    },
+    {
+      "q": "Why does only the active page show its title?",
+      "a": "All pages are stacked in the same place, so showing every overlay at once would draw the titles on top of each other. Each page shows its text only when it is the active index."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same TV hero carousel."
+    }
+  ]
+}

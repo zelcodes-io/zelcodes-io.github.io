@@ -1,0 +1,95 @@
+{
+  "slug": "mac-onboarding",
+  "title": "How to build a macOS onboarding window in SwiftUI (macOS 27)",
+  "metaDescription": "Build a macOS onboarding window in SwiftUI: a plain draggable window, a drawn laptop frame, per-page zoom and blur-pulse cross-fades with keyframeAnimator.",
+  "question": "How do I build an onboarding window for a Mac app in SwiftUI?",
+  "answer": "Create a `WindowGroup` with `.windowStyle(.plain)` and a `WindowDragGesture`, and draw your own rounded window with a laptop-shaped frame that shows one screenshot per page. When the page changes, cross-fade the screenshot with `.contentTransition(.interpolate)`, pulse a blur from 0 to 16 and back with `keyframeAnimator`, and scale the whole laptop with a per-page `zoomScale` and `zoomAnchor` so it zooms into the feature being described.",
+  "keywords": [
+    "SwiftUI macOS onboarding",
+    "macOS onboarding window SwiftUI",
+    "SwiftUI plain window style macOS",
+    "SwiftUI WindowDragGesture",
+    "keyframeAnimator blur transition SwiftUI",
+    "macOS 27 SwiftUI onboarding"
+  ],
+  "publishedAt": "2026-12-03",
+  "readingMinutes": 6,
+  "sections": [
+    {
+      "heading": "How the effect works",
+      "paragraphs": [
+        "The onboarding is its own borderless window: a 600 pt wide rounded panel with a drawn laptop at the top, a page indicator and text in the middle and a **Continue** button at the bottom. Each step swaps the screenshot on the laptop's screen with a quick **blur pulse**, and some steps zoom the whole laptop towards the part of the screen they talk about, such as the menu bar.",
+        "It is packaged as a `Scene`, `OnBoardingWindow(items:onExit:onSkip:onComplete:)`, that you can drop into your `App` body."
+      ]
+    },
+    {
+      "heading": "1. Make a plain, draggable window",
+      "paragraphs": [
+        "`.windowStyle(.plain)` removes the title bar and standard chrome, so the SwiftUI content defines the whole window shape. Add a `WindowDragGesture` to the content (with a full `contentShape`) so the window can be dragged from anywhere, enable `.windowBackgroundDragBehavior(.enabled)`, and disable state restoration so the onboarding doesn't reopen on its own at the next launch.",
+        "Inside, clip the content to a 30 pt rounded rectangle and give it a `.windowBackground` fill with a faint 1.2 pt gray stroke so it reads as a native panel in light and dark mode."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "struct OnBoardingWindow: Scene {\n    var items: [OnBoardingItem]\n    var onExit: () -> ()\n    var onSkip: () -> ()\n    var onComplete: () -> ()\n\n    var body: some Scene {\n        WindowGroup(\"OnBoarding\") {\n            OnBoardingView(items: items, onExit: onExit,\n                           onSkip: onSkip, onComplete: onComplete)\n                .contentShape(.rect)\n                .gesture(WindowDragGesture())\n        }\n        .windowStyle(.plain)\n        .restorationBehavior(.disabled)\n        .windowBackgroundDragBehavior(.enabled)\n    }\n}",
+        "caption": "A plain window style lets the SwiftUI view be the window."
+      }
+    },
+    {
+      "heading": "2. Draw the laptop",
+      "paragraphs": [
+        "The screen area is 290 pt tall with a 1.547 aspect ratio. Its shape is a `ConcentricRectangle` with concentric top corners and square bottom corners, filled with the window background and holding the screenshot.",
+        "The bezel is layered strokes of that same shape: a 4 pt silver stroke, then two 3 pt black strokes, one inset by 2 pt. A 50 × 8 pt black notch sits at the top centre, and the base is a 10 pt silver strip with rounded bottom corners that extends 35 pt past each side, with a small darker trackpad gap in the middle. Every part is a SwiftUI shape, so it scales cleanly when the laptop zooms."
+      ]
+    },
+    {
+      "heading": "3. Cross-fade screenshots with a blur pulse",
+      "paragraphs": [
+        "Only the current screenshot is in the view. When `activeIndex` changes, `.contentTransition(.interpolate)` with a 0.5 s ease-in-out animation cross-fades the old image into the new one. At the same time a `keyframeAnimator` triggered by the index blurs the screen up to 16 pt over 0.25 s and back to 0 over the next 0.25 s, which hides the moment where the two images overlap.",
+        "The title and subtitle use the same idea: all pages are stacked in a `ZStack` and only the active one is opaque, with a 15 pt blur pulse on the whole stack."
+      ],
+      "code": {
+        "language": "swift",
+        "code": "ScreenshotView(items[activeIndex])\n    .contentTransition(.interpolate)\n    .compositingGroup()\n    .animation(.easeInOut(duration: 0.5), value: activeIndex)\n    .keyframeAnimator(initialValue: CGFloat.zero, trigger: activeIndex) { content, blur in\n        content.blur(radius: blur)\n    } keyframes: { _ in\n        CubicKeyframe(16, duration: 0.25)\n        CubicKeyframe(0, duration: 0.25)\n    }\n    .clipShape(screenShape)",
+        "caption": "The blur peaks halfway through the cross-fade, so the swap never looks like a double exposure."
+      }
+    },
+    {
+      "heading": "4. Zoom into each feature",
+      "paragraphs": [
+        "Each `OnBoardingItem` has a `zoomScale` and a `zoomAnchor`. After a `.compositingGroup()`, the whole laptop gets `scaleEffect(item.zoomScale, anchor: item.zoomAnchor)`. The demo uses 1.8 anchored at `(1, -0.1)` to show the right side of the menu bar, 1.8 at `(0, -0.1)` for the left side, and 1.6 at `(0.5, 1.1)` to zoom towards the bottom of the screen.",
+        "Page changes run on `.smooth(duration: 0.5, extraBounce: 0)`. Below the laptop, the text area sits on a window-background rectangle masked with a gradient, so a zoomed laptop fades out underneath the text instead of colliding with it."
+      ]
+    },
+    {
+      "heading": "5. Navigation details",
+      "bullets": [
+        "The top-left button is an **xmark** on the first page (calling `onExit`) and a **chevron** afterwards (going back), switched with `.contentTransition(.symbolEffect)`.",
+        "A top-right checkmark calls `onSkip`.",
+        "The Continue button reads **Get Started** on the last page, where it calls `onComplete`.",
+        "The page indicator is a row of capsules: 25 pt for the current page, 6 pt dots for the rest."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Which macOS version does it need?",
+      "a": "The Zelcodes project targets macOS 27. It uses `ConcentricRectangle` (macOS 26+) for the screen corners, and the plain window style, `WindowDragGesture` and window drag behaviour APIs added to SwiftUI in macOS 15."
+    },
+    {
+      "q": "Does this need AppKit?",
+      "a": "No. The window, the dragging and the laptop drawing are all SwiftUI. There is no `NSWindow` subclass or AppKit view in the project."
+    },
+    {
+      "q": "How do I show it only on first launch?",
+      "a": "The scene exposes `onExit`, `onSkip` and `onComplete` closures. Store a flag such as `@AppStorage(\"didOnboard\")` when one of them fires, close the window, and only open the onboarding scene while the flag is false."
+    },
+    {
+      "q": "Can I use my own screenshots and zoom targets?",
+      "a": "Yes. Each page is an `OnBoardingItem` with a title, subtitle, `NSImage` screenshot, `zoomScale` and `zoomAnchor`. If your screenshots aren't the default ratio, change the 1.547 screen ratio to match."
+    },
+    {
+      "q": "Is there a Flutter version?",
+      "a": "Yes. The complete Zelcodes project includes a 1:1 Flutter port of the same macOS onboarding."
+    }
+  ]
+}
