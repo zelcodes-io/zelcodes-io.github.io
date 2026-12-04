@@ -8,6 +8,7 @@ export const FACEBOOK_URL = "https://www.facebook.com/zelcodes.io";
 export const CONTACT_EMAIL = "thedeveloperkot@gmail.com";
 export const SITE_URL = "https://zelcodes-io.github.io";
 
+export const PINTEREST_URL = "https://www.pinterest.com/zelcodes/";
 export const YOUTUBE_URL = "https://www.youtube.com/channel/UCfLZTlohSzznVeuKY_QAr-w";
 /** Every public profile of the brand: used in Organization structured data (sameAs). */
-export const SAME_AS = [INSTAGRAM_URL, FACEBOOK_URL, YOUTUBE_URL, "https://github.com/zelcodes-io"];
+export const SAME_AS = [INSTAGRAM_URL, FACEBOOK_URL, YOUTUBE_URL, PINTEREST_URL, "https://github.com/zelcodes-io"];

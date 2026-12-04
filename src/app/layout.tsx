@@ -70,6 +70,8 @@ export const metadata: Metadata = {
     googleBot: { index: true, follow: true },
   },
   category: "technology",
+  // Pinterest website claim (pinterest.com/zelcodes → Settings → Claimed accounts).
+  other: { "p:domain_verify": "ac52f4716bc0618205e8194f7b39013f" },
 };
 
 export const viewport: Viewport = {

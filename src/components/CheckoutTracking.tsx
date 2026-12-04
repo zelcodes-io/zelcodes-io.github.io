@@ -33,6 +33,7 @@ function sourceFromReferrer(ref: string): Touch {
     [/(^|\.)facebook\.com$|(^|\.)fb\.com$/, "facebook", "social"],
     [/(^|\.)youtube\.com$|^youtu\.be$/, "youtube", "social"],
     [/(^|\.)reddit\.com$/, "reddit", "social"],
+    [/(^|\.)pinterest\.[a-z.]+$|^pin\.it$/, "pinterest", "social"],
     [/^t\.co$|(^|\.)x\.com$|(^|\.)twitter\.com$/, "x", "social"],
     [/(^|\.)linkedin\.com$|^lnkd\.in$/, "linkedin", "social"],
     [/(^|\.)google\./, "google", "organic"],

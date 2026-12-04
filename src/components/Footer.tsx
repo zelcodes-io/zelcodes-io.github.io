@@ -6,6 +6,7 @@ import {
   CONTACT_EMAIL,
   FACEBOOK_URL,
   INSTAGRAM_URL,
+  PINTEREST_URL,
   PRO_CHECKOUT_URL,
 } from "@/lib/links";
 import { MAKER } from "@/lib/founder";
@@ -29,6 +30,7 @@ export function Footer() {
         { href: "/blog", label: "Blog" },
         { href: INSTAGRAM_URL, label: "Instagram", external: true },
         { href: FACEBOOK_URL, label: "Facebook", external: true },
+        { href: PINTEREST_URL, label: "Pinterest", external: true },
         { href: `mailto:${CONTACT_EMAIL}`, label: "Contact" },
       ],
     },
